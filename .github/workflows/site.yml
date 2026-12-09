@@ -1,0 +1,44 @@
+name: Website
+
+# Builds the home page (site/) plus the mkdocs documentation (chromadose/docs,
+# served under /docs/) and deploys both to the Cloudflare Pages project
+# "chromadose" (https://chromadose.adjoint.uk) whenever either changes on main.
+# Needs repo secrets CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "chromadose/docs/**"
+      - "chromadose/mkdocs.yml"
+      - ".github/workflows/site.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare Pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the docs
+        run: |
+          pip install "mkdocs>=1.6,<2" "mkdocs-material>=9,<10" "pymdown-extensions>=10"
+          mkdocs build --strict -f chromadose/mkdocs.yml -d "$RUNNER_TEMP/site/docs"
+      - name: Stage the home page (README stays out of the public site)
+        run: rsync -a --exclude README.md site/ "$RUNNER_TEMP/site/"
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy ${{ runner.temp }}/site --project-name=chromadose --branch=main --commit-hash=${{ github.sha }}

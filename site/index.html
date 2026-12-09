@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="chromadose: open-source multichannel radiochromic film dosimetry in Python. Micke, Mayer, Multigaussian and neural-network methods, uncertainty, gamma analysis and PDF QA reports.">
+<meta name="theme-color" content="#0B0D14" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F5F6FA" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230B0D14'/%3E%3Crect x='6' y='6' width='6' height='20' rx='1.5' fill='%23E5484D'/%3E%3Crect x='13' y='6' width='6' height='20' rx='1.5' fill='%2346A758'/%3E%3Crect x='20' y='6' width='6' height='20' rx='1.5' fill='%233E7BFA'/%3E%3C/svg%3E">
+<link rel="canonical" href="https://chromadose.adjoint.uk/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="chromadose">
+<meta property="og:title" content="chromadose: multichannel radiochromic film dosimetry in Python">
+<meta property="og:description" content="Every major multichannel film dosimetry method in one open-source library, with uncertainty, gamma analysis and PDF QA reports.">
+<meta property="og:url" content="https://chromadose.adjoint.uk/">
+<title>chromadose: multichannel radiochromic film dosimetry in Python</title>
+<style>
+  :root {
+    --ink: #0B0D14; --surface: #11141D; --surface-2: #171B27; --line: #242A3A; --line-soft: #1A1F2C;
+    --text: #E8EBF3; --text-dim: #9BA4B8; --text-faint: #636D84;
+    --accent: #8B93FF; --accent-strong: #A3A9FF; --accent-b: #F2B84B; --accent-ink: #0A0C1A;
+    --r-ch: #E5484D; --g-ch: #46A758; --b-ch: #3E7BFA;
+    --shadow: 0 22px 60px -30px rgba(0,0,0,.85);
+    --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
+    --maxw: 1120px; --r: 14px; color-scheme: dark;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --ink: #F5F6FA; --surface: #FFFFFF; --surface-2: #EEF0F7; --line: #DCE0EC; --line-soft: #E8EBF3;
+      --text: #111522; --text-dim: #4B5468; --text-faint: #7D8699;
+      --accent: #4F57D9; --accent-strong: #3F46C2; --accent-b: #B9790E; --accent-ink: #FFFFFF;
+      --shadow: 0 22px 50px -32px rgba(20,30,60,.5); color-scheme: light;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ink: #0B0D14; --surface: #11141D; --surface-2: #171B27; --line: #242A3A; --line-soft: #1A1F2C;
+    --text: #E8EBF3; --text-dim: #9BA4B8; --text-faint: #636D84;
+    --accent: #8B93FF; --accent-strong: #A3A9FF; --accent-b: #F2B84B; --accent-ink: #0A0C1A;
+    --shadow: 0 22px 60px -30px rgba(0,0,0,.85); color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --ink: #F5F6FA; --surface: #FFFFFF; --surface-2: #EEF0F7; --line: #DCE0EC; --line-soft: #E8EBF3;
+    --text: #111522; --text-dim: #4B5468; --text-faint: #7D8699;
+    --accent: #4F57D9; --accent-strong: #3F46C2; --accent-b: #B9790E; --accent-ink: #FFFFFF;
+    --shadow: 0 22px 50px -32px rgba(20,30,60,.5); color-scheme: light;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--ink); color: var(--text); font-family: var(--font-sans); line-height: 1.6; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image: linear-gradient(var(--line-soft) 1px, transparent 1px), linear-gradient(90deg, var(--line-soft) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 0%, transparent 72%);
+    mask-image: radial-gradient(ellipse 90% 60% at 50% 0%, #000 0%, transparent 72%);
+    opacity: .5;
+  }
+  .wrap { width: 100%; max-width: var(--maxw); margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+  a { color: inherit; }
+  h1, h2, h3 { text-wrap: balance; line-height: 1.1; margin: 0; }
+  .eyebrow { font-family: var(--font-mono); font-size: .74rem; letter-spacing: .22em; text-transform: uppercase; color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; gap: .55em; }
+  .eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--accent); opacity: .8; }
+
+  header.nav { position: sticky; top: 0; z-index: 50; backdrop-filter: blur(12px); background: color-mix(in srgb, var(--ink) 78%, transparent); border-bottom: 1px solid var(--line-soft); }
+  .nav-in { display: flex; align-items: center; justify-content: space-between; height: 64px; gap: 16px; }
+  .brand { display: flex; align-items: center; gap: 11px; font-family: var(--font-mono); font-weight: 700; font-size: 1.02rem; text-decoration: none; }
+  .brand small { font-weight: 400; color: var(--text-faint); font-size: .74rem; }
+  .mark { width: 26px; height: 26px; flex: none; }
+  .nav-links { display: flex; align-items: center; gap: 8px; }
+  .nav-links a.txt { display: none; font-family: var(--font-mono); font-size: .82rem; color: var(--text-dim); padding: 8px 12px; border-radius: 8px; text-decoration: none; }
+  .nav-links a.txt:hover { color: var(--text); background: var(--surface-2); }
+  @media (min-width: 800px) { .nav-links a.txt { display: inline-block; } }
+
+  .btn { font-family: var(--font-mono); font-size: .84rem; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 9px; text-decoration: none; cursor: pointer; border: 1px solid transparent; transition: transform .12s ease, background .15s ease, border-color .15s ease; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--accent); color: var(--accent-ink); }
+  .btn-primary:hover { background: var(--accent-strong); }
+  .btn-ghost { border-color: var(--line); color: var(--text); background: var(--surface); }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+  .theme-toggle { font-size: .95rem; width: 40px; height: 38px; display: inline-flex; align-items: center; justify-content: center; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); color: var(--text-dim); cursor: pointer; }
+  .theme-toggle:hover { color: var(--accent); border-color: var(--accent); }
+
+  .hero { padding: clamp(56px, 9vw, 104px) 0 40px; }
+  .hero-grid { display: grid; gap: clamp(36px, 5vw, 56px); grid-template-columns: 1fr; align-items: center; }
+  @media (min-width: 940px) { .hero-grid { grid-template-columns: 1.05fr .95fr; } }
+  .hero-grid > * { min-width: 0; }
+  h1.title { font-size: clamp(2.4rem, 6vw, 4.1rem); font-weight: 800; letter-spacing: -.03em; margin: 18px 0 20px; }
+  h1.title em { font-style: normal; background: linear-gradient(90deg, var(--r-ch), var(--g-ch), var(--b-ch)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: clamp(1.05rem, 1.8vw, 1.2rem); color: var(--text-dim); max-width: 36ch; margin: 0 0 26px; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
+  .pill { font-family: var(--font-mono); font-size: .74rem; padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text-dim); }
+  .pill b { color: var(--accent); font-weight: 600; }
+  .hero-cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  .cmd { display: inline-flex; align-items: center; gap: 12px; font-family: var(--font-mono); font-size: .9rem; padding: 10px 10px 10px 14px; border-radius: 9px; border: 1px solid var(--line); background: var(--surface); }
+  .cmd .p { color: var(--accent-b); }
+  .copy { font-family: var(--font-mono); font-size: .72rem; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-dim); cursor: pointer; }
+  .copy:hover { color: var(--accent); border-color: var(--accent); }
+
+  /* film strip: three channels of one scan */
+  .film { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); box-shadow: var(--shadow); padding: 18px; }
+  .film-head { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: .72rem; color: var(--text-faint); letter-spacing: .08em; text-transform: uppercase; margin-bottom: 14px; }
+  .channels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .ch { aspect-ratio: 3 / 4; border-radius: 8px; position: relative; overflow: hidden; }
+  .ch span { position: absolute; left: 8px; bottom: 6px; font-family: var(--font-mono); font-size: .7rem; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  .ch.r { background: radial-gradient(circle at 50% 45%, #3a0a0c 0%, #8f2226 32%, #e5484d 62%, #f6c2c3 100%); }
+  .ch.g { background: radial-gradient(circle at 50% 45%, #0b2a12 0%, #24702f 34%, #46a758 64%, #c9ecd0 100%); }
+  .ch.b { background: radial-gradient(circle at 50% 45%, #0b1d45 0%, #2353b8 40%, #3e7bfa 70%, #cddcff 100%); }
+  .arrow { text-align: center; font-family: var(--font-mono); font-size: .78rem; color: var(--text-faint); margin: 12px 0; }
+  .dose { height: 64px; border-radius: 8px; background: linear-gradient(90deg, #1b1f6b, #3b58d6, #33b3a6, #8fd34a, #f2d02f, #f28b2f, #d7263d); position: relative; }
+  .dose-scale { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: .7rem; color: var(--text-faint); margin-top: 6px; }
+
+  section { padding: clamp(48px, 7vw, 84px) 0; }
+  .sec-head { max-width: 62ch; margin-bottom: 34px; }
+  .sec-head h2 { font-size: clamp(1.7rem, 3.6vw, 2.5rem); font-weight: 800; letter-spacing: -.02em; margin: 12px 0; }
+  .sec-head p { color: var(--text-dim); margin: 0; }
+
+  .methods { display: grid; gap: 14px; grid-template-columns: 1fr; }
+  @media (min-width: 720px) { .methods { grid-template-columns: repeat(2, 1fr); } }
+  @media (min-width: 1040px) { .methods { grid-template-columns: repeat(4, 1fr); } }
+  .card { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 20px; }
+  .card h3 { font-size: 1.08rem; margin-bottom: 4px; }
+  .card .ref { font-family: var(--font-mono); font-size: .74rem; color: var(--accent-b); margin-bottom: 10px; display: block; }
+  .card p { color: var(--text-dim); font-size: .94rem; margin: 0; }
+  .card .t { font-family: var(--font-mono); font-size: .74rem; color: var(--text-faint); margin-top: 12px; display: block; }
+
+  .feats { display: grid; gap: 12px 28px; grid-template-columns: 1fr; list-style: none; padding: 0; margin: 0; }
+  @media (min-width: 720px) { .feats { grid-template-columns: repeat(2, 1fr); } }
+  .feats li { padding: 12px 0 12px 26px; border-bottom: 1px solid var(--line-soft); position: relative; color: var(--text-dim); }
+  .feats li::before { content: ""; position: absolute; left: 4px; top: 21px; width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+  .feats b { color: var(--text); font-weight: 600; }
+
+  pre.code { margin: 0; overflow-x: auto; font-family: var(--font-mono); font-size: .86rem; line-height: 1.7; padding: 20px 22px; border-radius: var(--r); border: 1px solid var(--line); background: var(--surface); }
+  .code .k { color: var(--accent); } .code .s { color: var(--g-ch); } .code .c { color: var(--text-faint); } .code .p { color: var(--accent-b); }
+  .two { display: grid; gap: 18px; grid-template-columns: 1fr; }
+  @media (min-width: 940px) { .two { grid-template-columns: 1fr 1fr; } }
+  .two > * { min-width: 0; }
+
+  .notice { border: 1px solid color-mix(in srgb, var(--accent-b) 45%, var(--line)); background: color-mix(in srgb, var(--accent-b) 8%, var(--surface)); border-radius: var(--r); padding: 18px 22px; color: var(--text-dim); font-size: .94rem; }
+  .notice b { color: var(--text); }
+
+  .cta-strip { border: 1px solid var(--line); border-radius: 20px; padding: clamp(32px, 5vw, 56px); background: var(--surface); text-align: center; box-shadow: var(--shadow); }
+  .cta-strip h2 { font-size: clamp(1.7rem, 4vw, 2.5rem); font-weight: 800; letter-spacing: -.02em; margin-bottom: 14px; }
+  .cta-strip p { color: var(--text-dim); max-width: 50ch; margin: 0 auto 26px; }
+  .cta-strip .hero-cta { justify-content: center; }
+
+  footer { border-top: 1px solid var(--line-soft); padding: 40px 0 60px; margin-top: 30px; }
+  .foot-in { display: flex; flex-wrap: wrap; gap: 18px; justify-content: space-between; align-items: center; }
+  .foot-links { display: flex; gap: 18px; flex-wrap: wrap; }
+  .foot-links a { font-family: var(--font-mono); font-size: .8rem; color: var(--text-dim); text-decoration: none; }
+  .foot-links a:hover { color: var(--accent); }
+  .lic { font-family: var(--font-mono); font-size: .72rem; color: var(--text-faint); margin-top: 18px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="/">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="6" height="22" rx="1.5" fill="var(--r-ch)"/><rect x="13" y="5" width="6" height="22" rx="1.5" fill="var(--g-ch)"/><rect x="21" y="5" width="6" height="22" rx="1.5" fill="var(--b-ch)"/></svg>
+      <span>chromadose</span><small>by Adjoint</small>
+    </a>
+    <nav class="nav-links">
+      <a class="txt" href="#methods">Methods</a>
+      <a class="txt" href="#features">Features</a>
+      <a class="txt" href="#start">Get started</a>
+      <a class="txt" href="/docs/">Docs</a>
+      <button class="theme-toggle" id="themeBtn" type="button" aria-label="Toggle light and dark theme">◐</button>
+      <a class="btn btn-ghost" href="https://github.com/Adjoint-uk/chromadose" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="eyebrow">Radiochromic film dosimetry</span>
+        <h1 class="title">Every <em>multichannel</em> method. One Python library.</h1>
+        <p class="lede">chromadose turns scanned radiochromic film into calibrated dose maps, then checks them against your plan with gamma analysis and a PDF QA report. Open source, no vendor lock-in.</p>
+        <div class="pills">
+          <span class="pill">PyPI <b>chromadose</b></span>
+          <span class="pill">Python 3.11+</span>
+          <span class="pill">numpy + scipy</span>
+          <span class="pill">MIT licensed</span>
+        </div>
+        <div class="hero-cta">
+          <span class="cmd"><span class="p">$</span> pip install chromadose <button class="copy" type="button" data-copy="pip install chromadose">copy</button></span>
+          <a class="btn btn-primary" href="/docs/">Read the docs</a>
+          <a class="btn btn-ghost" href="https://chromadose-app.adjoint.uk/" target="_blank" rel="noopener">Open the web app ↗</a>
+        </div>
+      </div>
+      <div class="film" aria-hidden="true">
+        <div class="film-head"><span>scan.tif · 3 channels</span><span>48 bit</span></div>
+        <div class="channels">
+          <div class="ch r"><span>R</span></div>
+          <div class="ch g"><span>G</span></div>
+          <div class="ch b"><span>B</span></div>
+        </div>
+        <div class="arrow">↓ calibrate · solve · correct non-uniformity</div>
+        <div class="dose"></div>
+        <div class="dose-scale"><span>0 Gy</span><span>dose map</span><span>9 Gy</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="methods">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow">Methods</span>
+        <h2>Four published methods, one API.</h2>
+        <p>Pick the method that fits the job and switch with one argument. Every solver returns a dose map with its uncertainty.</p>
+      </div>
+      <div class="methods">
+        <div class="card"><h3>Micke</h3><span class="ref">Micke, Lewis, Yu · 2011</span><p>The original multichannel method, with Newton refinement.</p><span class="t">≈0.14 s · 550×500</span></div>
+        <div class="card"><h3>Mayer</h3><span class="ref">Mayer et al. · 2012</span><p>Analytical optimisation with disturbance correction. The fastest.</p><span class="t">≈0.04 s · 550×500</span></div>
+        <div class="card"><h3>Multigaussian</h3><span class="ref">Mendez et al. · 2018</span><p>Maximum likelihood on a multivariate Gaussian. The first open-source implementation, including the 6-channel variant.</p><span class="t">≈4.7 s · 550×500</span></div>
+        <div class="card"><h3>Neural network</h3><span class="ref">Chang et al. · 2025</span><p>An ensemble network with built-in uncertainty. Optional GPU via PyTorch.</p><span class="t">≈1 s · 550×500</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow">Features</span>
+        <h2>From scan to QA report.</h2>
+      </div>
+      <ul class="feats">
+        <li><b>Uncertainty</b> estimated by every method</li>
+        <li><b>2D gamma analysis</b> (Low 1998), global or local criteria</li>
+        <li><b>Dose profiles</b> along rows, columns or any line</li>
+        <li><b>Film-to-TPS registration</b>, automatic or manual</li>
+        <li><b>DICOM RT Dose import</b>, resampled to the film grid</li>
+        <li><b>PDF QA reports</b> with dose maps, gamma and profiles</li>
+        <li><b>A command line</b> for the whole pipeline</li>
+        <li><b>Fully vectorised</b>, no per-pixel Python loops</li>
+      </ul>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="wrap">
+      <div class="sec-head">
+        <span class="eyebrow">Get started</span>
+        <h2>Calibrate, solve, compare.</h2>
+        <p>Use it from Python or from the shell. The <a href="/docs/getting-started/quickstart/">quick start</a> walks through a full example.</p>
+      </div>
+      <div class="two">
+<pre class="code"><span class="k">import</span> chromadose <span class="k">as</span> cd
+<span class="k">from</span> chromadose.methods <span class="k">import</span> MickeSolver
+<span class="k">from</span> chromadose.analysis <span class="k">import</span> gamma_2d
+
+cal = cd.Calibration.from_arrays(
+    doses=[<span class="s">0, 0.5, 1, 2, 4, 7, 9</span>],
+    red_pixels=r, green_pixels=g, blue_pixels=b)
+
+dose = MickeSolver().solve(film, cal.result)
+res = gamma_2d(reference=tps, evaluated=dose.dose,
+               dose_criteria=<span class="s">3.0</span>, distance_criteria_mm=<span class="s">3.0</span>)
+print(<span class="s">f"Pass rate: {res.pass_rate:.1%}"</span>)</pre>
+<pre class="code"><span class="p">$</span> chromadose calibrate --films cal*.tif \
+    --doses 0 0.5 1 2 4 7 9 -o cal.json
+<span class="p">$</span> chromadose solve --film plan.tif \
+    --cal cal.json --method micke -o dose.npy
+<span class="p">$</span> chromadose gamma --measured dose.npy \
+    --reference tps.npy --criteria 3/3
+<span class="p">$</span> chromadose report --measured dose.npy \
+    --reference tps.npy -o report.pdf
+
+<span class="c"># extras: chromadose[dicom], chromadose[ann-gpu]</span></pre>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <p class="notice"><b>Research use only. Not a medical device.</b> chromadose is open-source software for research and method development in radiochromic film dosimetry. It is not intended for diagnosis, treatment planning or clinical decisions, and has not been evaluated by the FDA, MHRA or any Notified Body. See the <a href="https://github.com/Adjoint-uk/chromadose/blob/main/chromadose/DISCLAIMER.md" target="_blank" rel="noopener">full disclaimer</a>.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="cta-strip">
+        <h2>Film dosimetry without the lock-in.</h2>
+        <p>Install from PyPI, read the method write-ups in the docs, or run the pipeline in your browser.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://pypi.org/project/chromadose/" target="_blank" rel="noopener">PyPI ↗</a>
+          <a class="btn btn-ghost" href="/docs/">Documentation</a>
+          <a class="btn btn-ghost" href="https://chromadose-app.adjoint.uk/" target="_blank" rel="noopener">Web app ↗</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-in">
+      <a class="brand" href="/">
+        <svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect x="5" y="5" width="6" height="22" rx="1.5" fill="var(--r-ch)"/><rect x="13" y="5" width="6" height="22" rx="1.5" fill="var(--g-ch)"/><rect x="21" y="5" width="6" height="22" rx="1.5" fill="var(--b-ch)"/></svg>
+        <span>chromadose</span><small>an Adjoint tool</small>
+      </a>
+      <div class="foot-links">
+        <a href="/docs/">Docs</a>
+        <a href="https://github.com/Adjoint-uk/chromadose" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://pypi.org/project/chromadose/" target="_blank" rel="noopener">PyPI</a>
+        <a href="https://github.com/Adjoint-uk/chromadose/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="https://github.com/Adjoint-uk/chromadose/blob/main/chromadose/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://adjoint.uk/" target="_blank" rel="noopener">Adjoint</a>
+      </div>
+    </div>
+    <p class="lic">MIT · pure Python · © Adjoint</p>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    document.getElementById('themeBtn').addEventListener('click', function () {
+      var cur = root.getAttribute('data-theme');
+      if (!cur) cur = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      root.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
+    });
+    document.querySelectorAll('.copy').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var done = function () { var t = b.textContent; b.textContent = 'copied ✓'; setTimeout(function () { b.textContent = t; }, 1400); };
+        if (navigator.clipboard) navigator.clipboard.writeText(b.dataset.copy).then(done, function () {});
+      });
+    });
+  })();
+</script>
+</body>
+</html>
