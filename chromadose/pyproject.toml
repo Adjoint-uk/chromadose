@@ -53,8 +53,8 @@ docs = [
 chromadose = "chromadose.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/Adjoint-uk/chromadose"
-Documentation = "https://adjoint-uk.github.io/chromadose/"
+Homepage = "https://chromadose.adjoint.uk/"
+Documentation = "https://chromadose.adjoint.uk/docs/"
 Repository = "https://github.com/Adjoint-uk/chromadose"
 Issues = "https://github.com/Adjoint-uk/chromadose/issues"
 Changelog = "https://github.com/Adjoint-uk/chromadose/blob/main/CHANGELOG.md"
