@@ -23,12 +23,12 @@ Modern multichannel radiochromic film dosimetry in Python.
 
 | Method | Reference | Description |
 |---|---|---|
-| **Micke** | Micke, Lewis, Yu (2011) | Original multichannel method — Newton refinement |
-| **Mayer** | Mayer et al. (2012) | Analytical optimization with disturbance correction |
+| **Micke** | Micke, Lewis, Yu (2011) | Channel-common perturbation removed per pixel (nonuniformity correction) |
+| **Mayer** | Mayer et al. (2012) | Linearised, analytical form of the same correction |
 | **Multigaussian** | Mendez et al. (2018) | MLE on multivariate Gaussian N(mu(D), Sigma(D)) |
 | **ANN** | Chang et al. (2025) | Neural network with ensemble uncertainty |
 
-The Multigaussian implementation is the **first open-source** version of this method.
+As far as we know, the Multigaussian implementation is the first open-source version of this method. It has been checked on simulated films; validation on measured films is still to come.
 
 ## Quick Start
 
@@ -121,8 +121,8 @@ pip install chromadose[dev]      # Development tools
 | Method | 550x500 image | Notes |
 |---|---|---|
 | Mayer | 0.04s | Analytical — fastest |
-| Micke | 0.14s | Newton refinement |
-| Multigaussian | 4.7s | Dense grid + parabolic interpolation |
+| Micke | 0.6s | Gauss-Newton on the shared perturbation |
+| Multigaussian | 5s | Grid search + parabolic refinement |
 | ANN | ~1s | Depends on ensemble size |
 
 ## Requirements

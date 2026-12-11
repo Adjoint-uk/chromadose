@@ -1,8 +1,10 @@
 """Neural network dose solver (Chang et al., 2021/2025).
 
 Based on:
-    Chang L-Y, et al. "GANN: a generalized artificial neural network for
-    multichannel radiochromic film dosimetry." Phys. Med. Biol. 2025.
+    Chang L, et al. "Adaptive calibration of Gafchromic EBT3 film using
+    generalized additive neural networks." Sci. Rep. 2025;15(1):8208.
+    (The architecture here is a plain feedforward ensemble, not the GANN of
+    that paper.)
 
 This implements a lightweight feedforward neural network that maps
 RGB pixel values directly to dose. Key advantages:

@@ -1,17 +1,35 @@
 """Micke et al. (2011) multichannel dose solver.
 
-This is the original method from:
+Based on:
     Micke A, Lewis DF, Yu X. "Multichannel film dosimetry with
     nonuniformity correction." Medical Physics. 2011;38(5):2523-2534.
+    DOI: 10.1118/1.3576105
 
-For each pixel, the dose is estimated by minimizing the sum of squared
-differences between observed pixel values and the calibration model
-predictions across all three RGB channels:
+The defining idea of the method is a perturbation that is common to all
+colour channels (film thickness, scanner response). The measured pixel value
+in channel k is modelled as the calibrated response scaled by one factor
+Delta that is shared by the channels:
 
-    D* = argmin_D  Σ_k [ pixel_k_observed - (r_k + s_k*D) / (t_k + D) ]²
+    p_k = Delta * p_k(D)
 
-This is a direct port of the NMinimize approach in the original
-Mathematica notebook.
+so the dose seen by channel k, once the perturbation is removed, is
+D_k(Delta) = D_k^-1(p_k / Delta). For each pixel, Delta is chosen to make the
+channel doses agree as closely as possible,
+
+    Delta* = argmin_Delta  Omega(Delta),
+    Omega(Delta) = sum_k [ D_k(Delta) - Dbar(Delta) ]^2,
+
+and the dose is the mean channel dose at that Delta, D = Dbar(Delta*).
+The per-pixel Delta map is the "disturbance" of the film and scan.
+
+Mayer et al. (2012) is the first-order (linearised) solution of the same
+problem with an additive perturbation, so Micke and Mayer should give nearly
+identical doses for small perturbations.
+
+Note: releases up to 0.9.x shipped a solver under this name that minimised
+sum_k (p_k - p_k(D))^2 over dose alone, with no perturbation term. That is a
+plain least-squares fit and does not correct nonuniformity; it rejected
+thickness variation slightly worse than the red channel alone.
 """
 
 from __future__ import annotations
@@ -21,164 +39,111 @@ from numpy.typing import NDArray
 
 from chromadose.core.types import CalibrationResult, DoseMap, FilmScan, FitParams
 
+# Search interval for the perturbation factor. Real thickness and scanner
+# perturbations are a few percent; the bounds stop pixels with no meaningful
+# multichannel information (for example at the response asymptote) running away.
+_DELTA_MIN = 0.8
+_DELTA_MAX = 1.25
+
 
 class MickeSolver:
     """Dose solver using the Micke et al. (2011) method.
 
-    This method numerically minimizes the multichannel residual for each pixel.
-    It is the most straightforward approach and serves as the reference
-    implementation against which other methods are validated.
+    Solves, per pixel, for the dose and a channel-common multiplicative
+    perturbation. Fully vectorised: a few Gauss-Newton iterations on Delta over
+    the whole image at once.
+
+    Parameters:
+        n_iterations: Gauss-Newton iterations on the perturbation factor.
     """
 
+    def __init__(self, n_iterations: int = 20) -> None:
+        self.n_iterations = n_iterations
+
     def solve(self, film: FilmScan, calibration: CalibrationResult) -> DoseMap:
-        """Convert scanned film to dose using multichannel optimization.
+        """Convert scanned film to dose with nonuniformity correction.
 
         Parameters:
             film: Scanned film with normalized RGB channels.
             calibration: Fitted calibration result with rational function params.
 
         Returns:
-            DoseMap with optimized dose and per-channel doses.
+            DoseMap with the corrected dose and per-channel (uncorrected) doses.
+            ``metadata["disturbance"]`` holds the per-pixel perturbation factor
+            Delta, ``metadata["residual_error"]`` the RMS spread of the corrected
+            channel doses, and ``metadata["out_of_range"]`` a mask of pixels whose
+            dose lies beyond the calibrated range.
         """
-        d_min, d_max = calibration.dose_range
+        _, d_max = calibration.dose_range
+        params = (calibration.red, calibration.green, calibration.blue)
+        pixels = (film.red, film.green, film.blue)
 
-        # Per-channel dose inversion (vectorized)
-        dose_r = calibration.red.dose(film.red)
-        dose_g = calibration.green.dose(film.green)
-        dose_b = calibration.blue.dose(film.blue)
+        # Per-channel doses without correction, for comparison.
+        dose_r = np.clip(calibration.red.dose(film.red), 0, d_max * 1.5)
+        dose_g = np.clip(calibration.green.dose(film.green), 0, d_max * 1.5)
+        dose_b = np.clip(calibration.blue.dose(film.blue), 0, d_max * 1.5)
 
-        # Clip to physical range
-        dose_r = np.clip(dose_r, 0, d_max * 1.5)
-        dose_g = np.clip(dose_g, 0, d_max * 1.5)
-        dose_b = np.clip(dose_b, 0, d_max * 1.5)
-
-        # Multichannel optimized dose — vectorized
-        dose_opt = _multichannel_optimize_vectorized(
-            film.red, film.green, film.blue,
-            calibration.red, calibration.green, calibration.blue,
-            d_min, d_max,
+        delta = solve_perturbation(pixels, params, self.n_iterations)
+        channel_doses = np.stack(
+            [p.dose(px / delta) for p, px in zip(params, pixels, strict=True)], axis=0
         )
+        dose_raw = channel_doses.mean(axis=0)
+        residual = np.sqrt(np.mean((channel_doses - dose_raw) ** 2, axis=0))
 
-        # Uncertainty: standard deviation of the three channel doses
-        dose_stack = np.stack([dose_r, dose_g, dose_b], axis=0)
-        uncertainty = np.std(dose_stack, axis=0)
+        dose = np.clip(dose_raw, 0, d_max * 1.5)
 
         return DoseMap(
-            dose=dose_opt,
-            uncertainty=uncertainty,
+            dose=dose,
+            uncertainty=residual,
             dose_r=dose_r,
             dose_g=dose_g,
             dose_b=dose_b,
             method="micke",
+            metadata={
+                "disturbance": delta,
+                "residual_error": residual,
+                "out_of_range": dose_raw > d_max,
+            },
         )
 
 
-def _multichannel_residual(
-    dose: float,
-    pixel_r: float,
-    pixel_g: float,
-    pixel_b: float,
-    red: FitParams,
-    green: FitParams,
-    blue: FitParams,
-) -> float:
-    """Sum of squared residuals across all channels at a given dose.
-
-    This is the objective function minimized per pixel:
-        Σ_k (pixel_k - model_k(D))²
-    """
-    return (
-        (pixel_r - (red.r + red.s * dose) / (red.t + dose)) ** 2
-        + (pixel_g - (green.r + green.s * dose) / (green.t + dose)) ** 2
-        + (pixel_b - (blue.r + blue.s * dose) / (blue.t + dose)) ** 2
-    )
-
-
-def _multichannel_optimize_vectorized(
-    red_pixels: NDArray[np.floating],
-    green_pixels: NDArray[np.floating],
-    blue_pixels: NDArray[np.floating],
-    red: FitParams,
-    green: FitParams,
-    blue: FitParams,
-    d_min: float,
-    d_max: float,
+def solve_perturbation(
+    pixels: tuple[NDArray[np.floating], ...],
+    params: tuple[FitParams, ...],
+    n_iterations: int = 20,
 ) -> NDArray[np.floating]:
-    """Optimize dose for every pixel using vectorized channel inversion + refinement.
+    """Find the channel-common perturbation factor Delta for every pixel.
 
-    Strategy: use the weighted average of per-channel doses as the initial
-    estimate, then refine with a fast scalar optimization. For most pixels
-    the channel average is already very close to optimal.
+    Minimises Omega(Delta) = sum_k (D_k(p_k / Delta) - mean_k D_k)^2 by
+    Gauss-Newton on Delta, vectorised over the image. With the mean dose
+    eliminated analytically this is a one-parameter least-squares problem.
+
+    Parameters:
+        pixels: Per-channel pixel arrays, all the same shape.
+        params: Per-channel calibration parameters, same order as ``pixels``.
+        n_iterations: Number of Gauss-Newton iterations.
+
+    Returns:
+        Array of Delta, the same shape as each pixel array.
     """
-    # Initial estimate: weighted average of channel doses
-    dose_r = red.dose(red_pixels)
-    dose_g = green.dose(green_pixels)
-    dose_b = blue.dose(blue_pixels)
-
-    # Weight by inverse of derivative magnitude (more sensitive channels get less weight)
-    # This approximates the optimal weighting
-    init_dose = np.clip((dose_r + dose_g + dose_b) / 3.0, 0, d_max * 1.5)
-
-    # For large images, pixel-by-pixel scipy optimization is too slow.
-    # Use a vectorized Newton-like refinement instead.
-    dose_opt = _vectorized_refinement(
-        init_dose, red_pixels, green_pixels, blue_pixels,
-        red, green, blue, d_min, d_max, n_iterations=10,
-    )
-
-    return dose_opt
-
-
-def _vectorized_refinement(
-    dose: NDArray[np.floating],
-    pixel_r: NDArray[np.floating],
-    pixel_g: NDArray[np.floating],
-    pixel_b: NDArray[np.floating],
-    red: FitParams,
-    green: FitParams,
-    blue: FitParams,
-    d_min: float,
-    d_max: float,
-    n_iterations: int = 10,
-) -> NDArray[np.floating]:
-    """Refine dose estimates using vectorized Newton's method.
-
-    Minimizes f(D) = Σ_k (pixel_k - model_k(D))² by iterating:
-        D_new = D - f'(D) / f''(D)
-
-    All operations are vectorized over the full image array.
-    """
-    dose = dose.copy()
+    shape = np.shape(pixels[0])
+    delta = np.ones(shape, dtype=np.float64)
+    pix = [np.asarray(p, dtype=np.float64) for p in pixels]
 
     for _ in range(n_iterations):
-        # Compute residuals and derivatives for each channel
-        # model_k(D) = (r_k + s_k*D) / (t_k + D)
-        # d(model_k)/dD = (s_k*t_k - r_k) / (t_k + D)^2
+        scaled = [p / delta for p in pix]
+        doses = np.stack([fp.dose(x) for fp, x in zip(params, scaled, strict=True)])
+        # d D_k / d Delta = D_k'(p_k/Delta) * (-p_k / Delta^2)
+        grads = np.stack([
+            fp.ddose_dpixel(x) * (-x / delta) for fp, x in zip(params, scaled, strict=True)
+        ])
+        res = doses - doses.mean(axis=0)
+        jac = grads - grads.mean(axis=0)
+        jtj = np.sum(jac * jac, axis=0)
+        jtr = np.sum(jac * res, axis=0)
+        step = np.where(jtj > 1e-30, jtr / np.where(jtj > 1e-30, jtj, 1.0), 0.0)
+        # Damp very large steps; Delta only moves by a few percent in practice.
+        step = np.clip(step, -0.05, 0.05)
+        delta = np.clip(delta - step, _DELTA_MIN, _DELTA_MAX)
 
-        model_r = (red.r + red.s * dose) / (red.t + dose)
-        model_g = (green.r + green.s * dose) / (green.t + dose)
-        model_b = (blue.r + blue.s * dose) / (blue.t + dose)
-
-        dmodel_r = (red.s * red.t - red.r) / (red.t + dose) ** 2
-        dmodel_g = (green.s * green.t - green.r) / (green.t + dose) ** 2
-        dmodel_b = (blue.s * blue.t - blue.r) / (blue.t + dose) ** 2
-
-        # f'(D) = -2 Σ_k (pixel_k - model_k) * dmodel_k/dD
-        res_r = pixel_r - model_r
-        res_g = pixel_g - model_g
-        res_b = pixel_b - model_b
-
-        grad = -2.0 * (res_r * dmodel_r + res_g * dmodel_g + res_b * dmodel_b)
-
-        # f''(D) ≈ 2 Σ_k (dmodel_k/dD)^2  (Gauss-Newton approximation)
-        hess = 2.0 * (dmodel_r ** 2 + dmodel_g ** 2 + dmodel_b ** 2)
-
-        # Newton step with safety
-        hess = np.where(hess > 1e-12, hess, 1e-12)
-        step = grad / hess
-        dose = dose - step
-
-        # Clip to physical range
-        dose = np.clip(dose, 0, d_max * 1.5)
-
-    return dose
+    return delta

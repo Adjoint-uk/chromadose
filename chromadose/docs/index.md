@@ -40,6 +40,6 @@ print(f"Pass rate: {gamma.pass_rate * 100:.1f}%")
 | Method | Speed (550x500) | Reference |
 |---|---|---|
 | **Mayer** | 0.04s | Mayer et al., Med. Phys. 2012 |
-| **Micke** | 0.14s | Micke, Lewis, Yu, Med. Phys. 2011 |
-| **Multigaussian** | 4.7s | Mendez et al., Phys. Med. Biol. 2018 |
+| **Micke** | 0.6s | Micke, Lewis, Yu, Med. Phys. 2011 |
+| **Multigaussian** | 5s | Mendez et al., Phys. Med. Biol. 2018 |
 | **ANN** | ~1s | Chang et al., Phys. Med. Biol. 2025 |

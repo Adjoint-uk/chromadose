@@ -77,3 +77,53 @@ class TestMickeSolver:
             warnings.simplefilter("error")
             dose_map = MickeSolver().solve(film_with_red_on_asymptote, synthetic_cal_result)
         assert np.all(np.isfinite(dose_map.dose))
+
+
+class TestMickeNonuniformityCorrection:
+    """The defining property of Micke 2011: a channel-common perturbation is removed."""
+
+    def test_rejects_multiplicative_perturbation(
+        self, synthetic_cal_result: CalibrationResult
+    ) -> None:
+        """Scaling all channels by one factor (an OD offset) must not change the dose."""
+        deltas = np.array([0.95, 0.97, 0.99, 1.0, 1.01, 1.03, 1.05])
+        true_dose = 2.0
+        base = [p.pixel(np.array(true_dose)) for p in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE)]
+        red, green, blue = (np.asarray(b * deltas)[None, :] for b in base)
+        result = MickeSolver().solve(FilmScan(red=red, green=green, blue=blue), synthetic_cal_result)
+
+        np.testing.assert_allclose(result.dose.ravel(), true_dose, atol=1e-3)
+        np.testing.assert_allclose(result.metadata["disturbance"].ravel(), deltas, atol=1e-4)
+        # The red channel alone is badly biased by the same perturbation.
+        assert np.max(np.abs(result.dose_r.ravel() - true_dose)) > 0.1
+
+    def test_agrees_with_mayer_for_small_perturbations(self) -> None:
+        """Mayer linearises the same problem, so on EBT3-like curves they agree to a few percent.
+
+        Mayer's perturbation is additive in pixel value and Micke's multiplicative
+        (an OD offset); the difference is second order for typical EBT3 responses,
+        but large for curves whose channels sit at very different pixel levels.
+        """
+        from chromadose.calibration import Calibration
+        from chromadose.core.types import FitParams
+        from chromadose.methods.mayer import MayerSolver
+
+        curves = (FitParams(2.25, 0.10, 3.0), FitParams(5.46, 0.12, 7.0), FitParams(12.5, 0.15, 25.0))
+        cal_doses = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0])
+        cal = Calibration.from_arrays(cal_doses, *(c.pixel(cal_doses) for c in curves)).result
+
+        rng = np.random.default_rng(3)
+        doses = np.linspace(1.0, 6.0, 20)
+        delta = 1.0 + rng.normal(0, 0.01, doses.shape)
+        red, green, blue = ((c.pixel(doses) * delta)[None, :] for c in curves)
+        film = FilmScan(red=red, green=green, blue=blue)
+        micke = MickeSolver().solve(film, cal).dose.ravel()
+        mayer = MayerSolver().solve(film, cal).dose.ravel()
+        np.testing.assert_allclose(micke, doses, rtol=2e-3)
+        np.testing.assert_allclose(mayer, micke, rtol=0.05)
+
+    def test_flags_out_of_range(self, synthetic_cal_result: CalibrationResult) -> None:
+        d = np.array([[4.0, 12.0]])
+        film = FilmScan(red=KNOWN_RED.pixel(d), green=KNOWN_GREEN.pixel(d), blue=KNOWN_BLUE.pixel(d))
+        result = MickeSolver().solve(film, synthetic_cal_result)
+        assert result.metadata["out_of_range"].tolist() == [[False, True]]
