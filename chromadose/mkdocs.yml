@@ -36,6 +36,7 @@ nav:
     - Mayer (2012): methods/mayer.md
     - Multigaussian (2018): methods/multigaussian.md
     - Neural Network: methods/ann.md
+    - Lateral Scanner Correction: methods/lateral.md
   - Analysis:
     - Gamma Analysis: analysis/gamma.md
     - Dose Profiles: analysis/profiles.md

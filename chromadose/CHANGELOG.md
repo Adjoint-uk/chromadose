@@ -32,6 +32,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   each ROI when equalising sample counts, rather than the first rows.
 
 ### Added
+- **Lateral scanner response correction** (`chromadose.calibration.LateralCorrection`),
+  following Lewis & Chan (Med. Phys. 2015): a per-channel affine map of pixel
+  values to the bed centre, fitted jointly from two or more uniform films read
+  at several lateral positions (doses need not be known), with linear, PCHIP or
+  polynomial interpolation across the bed, an optional quadratic term, a
+  covariance-based uncertainty, and JSON save/load. `from_strips` fits from
+  long uniform strips. Applied to the `FilmScan` before any solver, so it works
+  with Micke, Mayer, Multigaussian and ANN. CLI: `chromadose lateral-fit`, and
+  `--lateral` on `calibrate`, `solve` and `batch-qa`. Validated by simulation
+  only (`benchmarks/lateral_simulation.py`); no measured lateral data yet.
 - `metadata["out_of_range"]` on Micke and Multigaussian dose maps, marking
   pixels above the calibrated dose range.
 - `MultigaussianSolver.solve` rejects a 6-channel calibration with a clear error.

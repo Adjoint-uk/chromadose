@@ -15,6 +15,29 @@ chromadose calibrate \
   -o calibration.json
 ```
 
+Pass `--lateral lateral.json` (and `--lateral-origin-mm` if the films were not centred on the bed) to apply a [lateral scanner correction](methods/lateral.md) before the ROI means are taken.
+
+### `chromadose lateral-fit`
+
+Fit a lateral scanner response correction (Lewis and Chan 2015) from scans of uniformly exposed strips laid across the bed, one per dose level.
+
+```bash
+chromadose lateral-fit \
+  --strips strip_0Gy.tif strip_3Gy.tif strip_8Gy.tif \
+  --origin-mm -110 \
+  --interpolation linear \
+  -o lateral.json
+```
+
+Options:
+
+- `--origin-mm`: lateral position (mm from bed centre) of each strip's first pixel; one value for all strips or one per strip. Default: each strip centred on the bed.
+- `--axis`: image axis across the bed (`1`, columns, by default).
+- `--bin-mm`: lateral bin width (default 5 mm).
+- `--interpolation`: `linear` (Lewis and Chan), `pchip` (Guo and Wang) or `polynomial` (`--degree`, default 4).
+
+For the moved-pieces protocol, fit from ROI means with the [Python API](methods/lateral.md).
+
 ### `chromadose solve`
 
 Convert a treatment film to a dose map.
@@ -31,6 +54,7 @@ Options:
 
 - `--method`: `micke` (default) or `mayer`
 - `--plot`: display the dose map
+- `--lateral`, `--lateral-origin-mm`, `--lateral-axis`: apply a lateral scanner correction to the film first (also on `calibrate` and `batch-qa`)
 
 !!! note
     The Multigaussian and ANN methods need dedicated calibration objects

@@ -9,6 +9,8 @@ Usage:
     chromadose export-dicom --dose dose.npy --pixel-size 0.353 -o dose.dcm
     chromadose export-sr --measured dose.npy --reference tps.npy -o qa_sr.dcm
     chromadose plan-geometry --plan rtplan.dcm
+    chromadose lateral-fit --strips s0.tif s2.tif s8.tif -o lateral.json
+    chromadose solve --film f.tif --cal cal.json --lateral lateral.json --lateral-origin-mm -60
 
 Uses argparse (stdlib) to avoid extra dependencies.
 """
@@ -26,7 +28,7 @@ from numpy.typing import NDArray
 from chromadose import __version__
 
 if TYPE_CHECKING:
-    from chromadose.core.types import BeamGeometry
+    from chromadose.core.types import BeamGeometry, FilmScan
     from chromadose.io.dicom import RTDose
 
 # Methods wired into the simple file-based CLI. Multigaussian and ANN require
@@ -54,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     cal_parser.add_argument("--doses", nargs="+", type=float, required=True, help="Known doses in Gy")
     cal_parser.add_argument("-o", "--output", default="calibration.json", help="Output calibration file")
     cal_parser.add_argument("--dpi", type=float, default=72.0, help="Scanner DPI")
+    _add_lateral_args(cal_parser)
 
     # --- solve ---
     solve_parser = subparsers.add_parser("solve", help="Convert scanned film to dose")
@@ -63,6 +66,7 @@ def main(argv: list[str] | None = None) -> int:
                               help="Dose solving method")
     solve_parser.add_argument("-o", "--output", default="dose.npy", help="Output dose file (.npy)")
     solve_parser.add_argument("--plot", action="store_true", help="Show dose map plot")
+    _add_lateral_args(solve_parser)
 
     # --- gamma ---
     gamma_parser = subparsers.add_parser("gamma", help="Gamma analysis between two dose distributions")
@@ -101,6 +105,27 @@ def main(argv: list[str] | None = None) -> int:
                               help="Film pixel size in mm (used for gamma and DICOM resampling). "
                                    "Default: derived from each film's TIFF resolution")
     batch_parser.add_argument("--outdir", default="batch_qa_out", help="Output directory")
+    _add_lateral_args(batch_parser)
+
+    # --- lateral-fit ---
+    lat_parser = subparsers.add_parser(
+        "lateral-fit",
+        help="Fit a lateral scanner response correction from uniform strips (Lewis & Chan 2015)",
+    )
+    lat_parser.add_argument("--strips", nargs="+", required=True,
+                            help="TIFF scans of uniformly exposed strips laid across the bed, "
+                                 "one per dose level (an unexposed strip counts)")
+    lat_parser.add_argument("--origin-mm", nargs="+", type=float, default=None,
+                            help="Lateral position (mm from bed centre) of each strip's first pixel; "
+                                 "one value for all or one per strip. Default: strips centred")
+    lat_parser.add_argument("--axis", type=int, choices=[0, 1], default=1,
+                            help="Image axis across the bed (1 = columns, default)")
+    lat_parser.add_argument("--bin-mm", type=float, default=5.0, help="Lateral bin width (mm)")
+    lat_parser.add_argument("--interpolation", choices=["linear", "pchip", "polynomial"],
+                            default="linear", help="Between measured positions (default: linear, "
+                                                   "as Lewis & Chan)")
+    lat_parser.add_argument("--degree", type=int, default=4, help="Degree for polynomial")
+    lat_parser.add_argument("-o", "--output", default="lateral.json", help="Output correction file")
 
     # --- export-dicom ---
     export_parser = subparsers.add_parser(
@@ -162,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_export_sr(args)
     elif args.command == "plan-geometry":
         return _cmd_plan_geometry(args)
+    elif args.command == "lateral-fit":
+        return _cmd_lateral_fit(args)
 
     return 0
 
@@ -171,7 +198,7 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
 
-    films = [load_tiff(f) for f in args.films]
+    films = [_apply_lateral(load_tiff(f), args) for f in args.films]
     doses = np.array(args.doses)
 
     if len(films) != len(doses):
@@ -208,7 +235,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     from chromadose.methods import get_solver
 
     cal = Calibration.load(args.cal)
-    film = load_tiff(args.film)
+    film = _apply_lateral(load_tiff(args.film), args)
 
     solver_cls = get_solver(args.method)
     solver = solver_cls()
@@ -229,6 +256,53 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         plt.title(f"Dose Map — {result.method}")
         plt.show()
 
+    return 0
+
+
+def _add_lateral_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--lateral", default=None,
+                        help="Lateral scanner response correction JSON (from lateral-fit), "
+                             "applied to every film before use")
+    parser.add_argument("--lateral-origin-mm", type=float, default=None,
+                        help="Lateral position (mm from bed centre) of the film's first pixel. "
+                             "Default: film centred on the bed")
+    parser.add_argument("--lateral-axis", type=int, choices=[0, 1], default=1,
+                        help="Image axis across the scanner bed (1 = columns, default)")
+
+
+def _apply_lateral(film: FilmScan, args: argparse.Namespace) -> FilmScan:
+    """Apply the lateral correction named by --lateral, if any."""
+    if not getattr(args, "lateral", None):
+        return film
+    from chromadose.calibration.lateral import LateralCorrection
+
+    corr = LateralCorrection.load(args.lateral)
+    return corr.apply(film, origin_mm=args.lateral_origin_mm, axis=args.lateral_axis)
+
+
+def _cmd_lateral_fit(args: argparse.Namespace) -> int:
+    """Fit a lateral correction from strip scans."""
+    from chromadose.calibration.lateral import LateralCorrection
+    from chromadose.core.image import load_tiff
+
+    strips = [load_tiff(f) for f in args.strips]
+    if any(s.dpi_assumed for s in strips):
+        print("Warning: a strip has no resolution in its TIFF; positions use an assumed dpi",
+              file=sys.stderr)
+    origin = args.origin_mm
+    if origin is not None and len(origin) == 1:
+        origin = origin[0]
+    try:
+        corr = LateralCorrection.from_strips(
+            strips, origin_mm=origin, axis=args.axis, bin_mm=args.bin_mm,
+            interpolation=args.interpolation, degree=args.degree,
+        )
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    corr.save(args.output)
+    print(f"Lateral correction saved to {args.output}")
+    print(corr.summary())
     return 0
 
 
@@ -393,7 +467,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
         # Wrap the whole per-film pipeline so a failure in any step (load,
         # solve, resample, gamma, save) is reported and the batch continues.
         try:
-            film = load_tiff(film_path)
+            film = _apply_lateral(load_tiff(film_path), args)
             result = solver.solve(film, cal.result)
             # Each film's own scale unless overridden; scans can differ in DPI.
             pixel_size = args.pixel_size if args.pixel_size is not None else film.pixel_size_mm
