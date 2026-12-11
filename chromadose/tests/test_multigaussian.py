@@ -230,3 +230,78 @@ class TestMultigaussian6Channel:
             assert False, "Should have raised ValueError"
         except ValueError as e:
             assert "6-channel" in str(e)
+
+
+def _rgb_film(pix: np.ndarray) -> FilmScan:
+    return FilmScan(red=pix[..., 0], green=pix[..., 1], blue=pix[..., 2])
+
+
+def _pixels(doses: np.ndarray) -> np.ndarray:
+    return np.stack([p.pixel(doses) for p in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE)], axis=-1)
+
+
+def _cal_result(doses: np.ndarray) -> CalibrationResult:
+    from chromadose.calibration import Calibration
+
+    px = _pixels(doses)
+    return Calibration.from_arrays(doses, px[:, 0], px[:, 1], px[:, 2]).result
+
+
+def _noisy_mg_cal(doses: np.ndarray, sigma: float, n: int = 4000, seed: int = 0) -> MultigaussianCalibration:
+    rng = np.random.default_rng(seed)
+    samples = np.array([_pixels(np.full(n, d)) + rng.normal(0, sigma, (n, 3)) for d in doses])
+    return MultigaussianCalibration(doses, samples)
+
+
+class TestMultigaussianAccuracy:
+    """Correctness checks that 0.9.x failed: interpolation bias and uncertainty scale."""
+
+    def test_no_interpolation_bias_with_sparse_calibration(self) -> None:
+        """Four calibration doses (as in the Ashland demo) must not bias noise-free pixels."""
+        doses = np.array([0.0, 0.692, 1.383, 3.688])
+        mg_cal = _noisy_mg_cal(doses, sigma=0.004)
+        assert mg_cal.channel_models == ["rational", "rational", "rational"]
+        true = np.linspace(0.2, 3.6, 12)[None, :]
+        result = MultigaussianSolver(mg_cal).solve(_rgb_film(_pixels(true)), _cal_result(doses))
+        rel = np.abs(result.dose - true) / true
+        assert rel.max() < 0.005
+
+    def test_linear_mean_model_reproduces_old_bias(self) -> None:
+        """The legacy piecewise-linear mean is still available and is visibly biased."""
+        doses = np.array([0.0, 0.692, 1.383, 3.688])
+        rng = np.random.default_rng(0)
+        samples = np.array([_pixels(np.full(2000, d)) + rng.normal(0, 0.004, (2000, 3)) for d in doses])
+        mg_cal = MultigaussianCalibration(doses, samples, mean_model="linear")
+        true = np.array([[2.5]])
+        result = MultigaussianSolver(mg_cal).solve(_rgb_film(_pixels(true)), _cal_result(doses))
+        assert abs(result.dose[0, 0] - 2.5) / 2.5 > 0.03
+
+    def test_uncertainty_matches_empirical_spread(self) -> None:
+        """Reported standard uncertainty should match the scatter of repeated estimates."""
+        sigma = 0.004
+        mg_cal = _noisy_mg_cal(CALIBRATION_DOSES, sigma=sigma)
+        rng = np.random.default_rng(11)
+        n = 20000
+        pix = _pixels(np.full(n, 2.0)) + rng.normal(0, sigma, (n, 3))
+        result = MultigaussianSolver(mg_cal).solve(_rgb_film(pix[None]), _cal_result(CALIBRATION_DOSES))
+        ratio = result.dose.std() / np.mean(result.uncertainty)
+        assert 0.9 < ratio < 1.1
+
+    def test_flags_out_of_range(self) -> None:
+        mg_cal = _noisy_mg_cal(CALIBRATION_DOSES, sigma=0.004)
+        true = np.array([[4.0, 11.0]])
+        result = MultigaussianSolver(mg_cal).solve(_rgb_film(_pixels(true)), _cal_result(CALIBRATION_DOSES))
+        assert result.metadata["out_of_range"].tolist() == [[False, True]]
+        np.testing.assert_allclose(result.dose, true, rtol=0.01)
+
+    def test_3ch_solve_rejects_6ch_calibration(self) -> None:
+        rng = np.random.default_rng(0)
+        samples = rng.normal(0.5, 0.01, (len(CALIBRATION_DOSES), 100, 6))
+        mg_cal = MultigaussianCalibration(CALIBRATION_DOSES, samples)
+        film = _rgb_film(_pixels(np.array([[1.0]])))
+        try:
+            MultigaussianSolver(mg_cal).solve(film, _cal_result(CALIBRATION_DOSES))
+        except ValueError as e:
+            assert "solve_6channel" in str(e)
+        else:
+            raise AssertionError("expected ValueError")

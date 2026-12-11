@@ -1,7 +1,7 @@
 # Multigaussian Method (2018)
 
-!!! success "First Open-Source Implementation"
-    chromadose provides the **first open-source implementation** of the Multigaussian method.
+!!! success "Open-source implementation"
+    As far as we know, chromadose is the first open-source implementation of the Multigaussian method. It has been checked on simulated films but not yet against measured films or the original authors' results.
 
 !!! info "Reference"
     Mendez I, Polsak A, Hudej R, Casar B. "The Multigaussian method: a new approach to mitigating spatial heterogeneities with multichannel radiochromic film dosimetry." *Phys. Med. Biol.* 2018;63(17):175013.
@@ -14,14 +14,22 @@ $$p(\mathbf{x} | D) = \mathcal{N}(\mathbf{x}; \boldsymbol{\mu}(D), \boldsymbol{\
 
 Dose estimation by maximum likelihood:
 
-$$D^* = \arg\min_D \left[ (\mathbf{x} - \boldsymbol{\mu}(D))^T \boldsymbol{\Sigma}(D)^{-1} (\mathbf{x} - \boldsymbol{\mu}(D)) + \ln|\boldsymbol{\Sigma}(D)| \right]$$
+$$D^* = \arg\min_D \; \tfrac12 \left[ (\mathbf{x} - \boldsymbol{\mu}(D))^T \boldsymbol{\Sigma}(D)^{-1} (\mathbf{x} - \boldsymbol{\mu}(D)) + \ln|\boldsymbol{\Sigma}(D)| \right]$$
+
+The standard uncertainty is the inverse square root of the curvature of this negative log-likelihood at $D^*$.
 
 Key advantages:
 
 - Uses the **full covariance structure** between channels
 - Naturally handles **inter-channel correlations**
 - Provides **principled uncertainty** from the probabilistic model
-- Demonstrated **0.8% mean absolute error** (best published result)
+- Mendez et al. report 1.0-1.2% standard deviation against a MatriXX array with pre-irradiation channels and lateral scanner correction. Those are their results with their implementation; chromadose has no lateral correction yet and has not reproduced them.
+
+## How the model is built
+
+- **Mean response $\mu(D)$**: per channel, the Micke rational model fitted to the calibration means where the channel responds to dose, and a monotone cubic (PCHIP) spline otherwise (for example the pre-irradiation channels). Mendez et al. use natural cubic splines. Pass `mean_model="spline"` for splines throughout, or `"linear"` for the piecewise-linear behaviour of 0.9.x, which biased doses by up to about 9% between sparse calibration points.
+- **Covariance $\Sigma(D)$**: linear between calibration doses, held constant outside them. A convex combination of covariance matrices stays positive definite, and the inverse and log-determinant are computed from the interpolated matrix, so the three stay consistent.
+- **Search**: a 150-point grid over [min calibrated dose, 1.5 x max calibrated dose], then parabolic refinement to well below 1 mGy. Doses above the calibrated range are flagged in `metadata["out_of_range"]`.
 
 ## 3-Channel Mode
 
@@ -50,6 +58,5 @@ dose_map = solver.solve_6channel(film, pre_film, calibration)
 
 ## Performance
 
-- 550x500 image: **4.7s** (optimized from 133s via vectorized grid search + parabolic interpolation)
-- Dense 200-point grid evaluation, all pixels processed simultaneously
-- Uncertainty computed from NLL curvature at zero extra cost
+- 550x500 image: about **5 s** (3-channel)
+- On simulated films with known noise, the reported uncertainty matches the scatter of repeated estimates to within a few percent.

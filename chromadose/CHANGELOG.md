@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (dose results differ from 0.9.x)
+- **Micke solver now implements Micke et al. (2011).** It solves, per pixel,
+  for a perturbation factor shared by all channels and returns the mean of
+  the corrected channel doses. The previous solver minimised the pixel-space
+  residual over dose alone, with no perturbation term, so it did not correct
+  nonuniformity (±3% thickness gave about ±7.5% dose error). The perturbation
+  map is returned as `metadata["disturbance"]`; `uncertainty` is now the RMS
+  spread of the corrected channel doses.
+- **Multigaussian mean response uses the rational model** (or a PCHIP spline
+  for dose-independent channels such as the pre-irradiation scan) instead of
+  piecewise-linear interpolation, which biased doses by up to about 9% with a
+  sparse calibration. `mean_model="linear"` keeps the old behaviour.
+- **Multigaussian covariance** is interpolated linearly in Sigma (always
+  positive definite), with the inverse and log-determinant computed from it,
+  instead of interpolating the inverse and log-determinant separately.
+- **Multigaussian uncertainty** now includes the 1/2 in the negative
+  log-likelihood, so it is a standard uncertainty; previously it was too small
+  by a factor of at least sqrt(2).
+- Multigaussian searches up to 1.5x the maximum calibrated dose (was clipped
+  at the maximum), refines to well below 1 mGy, and no longer holds an
+  N x n_grid array in memory.
+- `MultigaussianCalibration.from_film_rois` takes evenly spaced pixels from
+  each ROI when equalising sample counts, rather than the first rows.
+
+### Added
+- `metadata["out_of_range"]` on Micke and Multigaussian dose maps, marking
+  pixels above the calibrated dose range.
+- `MultigaussianSolver.solve` rejects a 6-channel calibration with a clear error.
+- Tests for nonuniformity rejection, Multigaussian interpolation bias and
+  uncertainty calibration against empirical scatter.
+
+### Fixed
+- ANN module cited a non-existent "GANN, Phys. Med. Biol. 2025" paper; it now
+  cites Chang et al., Sci. Rep. 2025, and says the architecture differs.
+
 ### Added
 - IEC 61217 beam geometry can now be stamped into exports: `save_dicom_dose`
   and `save_dicom_sr` accept a `geometry` argument (RT Dose records the gantry /
