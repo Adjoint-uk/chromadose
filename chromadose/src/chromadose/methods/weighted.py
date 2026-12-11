@@ -97,7 +97,9 @@ def _noise_array(noise: float | NDArray[np.floating] | None, film: FilmScan) -> 
     return sig
 
 
-def _log_response(params: tuple[FitParams, ...], dose: NDArray[np.floating]):
+def _log_response(
+    params: tuple[FitParams, ...], dose: NDArray[np.floating]
+) -> tuple[NDArray[np.floating], NDArray[np.floating]]:
     """ln f_k(D) and d ln f_k / dD for each channel, stacked on axis 0."""
     g, gp = [], []
     for p in params:
@@ -204,7 +206,9 @@ def _dose_bounds(calibration: CalibrationResult) -> tuple[float, float]:
     return (min(d_min, 0.0) - 0.1 * d_max, 1.5 * d_max)
 
 
-def _channel_doses(film: FilmScan, calibration: CalibrationResult):
+def _channel_doses(
+    film: FilmScan, calibration: CalibrationResult
+) -> tuple[NDArray[np.floating], ...]:
     _, d_max = calibration.dose_range
     return tuple(
         np.clip(p.dose(px), 0, d_max * 1.5)
