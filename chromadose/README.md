@@ -137,7 +137,7 @@ pip install chromadose[dev]      # Development tools
 ## References
 
 1. Micke A, Lewis DF, Yu X. "Multichannel film dosimetry with nonuniformity correction." *Med. Phys.* 2011;38(5):2523-34.
-2. Mayer RR, et al. "An improved dose response function for multichannel film dosimetry." *Med. Phys.* 2012;39(12):7596-602.
+2. Mayer RR, Ma F, Chen Y, et al. "Enhanced dosimetry procedures and assessment for EBT2 radiochromic film." *Med. Phys.* 2012;39(4):2147-55. doi:10.1118/1.3694100
 3. Mendez I, Polsak A, Hudej R, Casar B. "The Multigaussian method: a new approach to mitigating spatial heterogeneities with multichannel radiochromic film dosimetry." *Phys. Med. Biol.* 2018;63(17):175013.
 4. Chang L-Y, et al. "GANN: a generalized artificial neural network for multichannel radiochromic film dosimetry." *Phys. Med. Biol.* 2025.
 5. Low DA, et al. "A technique for the quantitative evaluation of dose distributions." *Med. Phys.* 1998;25(5):656-61.

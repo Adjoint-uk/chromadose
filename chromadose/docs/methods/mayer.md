@@ -1,7 +1,7 @@
 # Mayer Method (2012)
 
 !!! info "Reference"
-    Mayer RR, et al. "An improved dose response function for multichannel film dosimetry." *Med. Phys.* 2012;39(12):7596-602.
+    Mayer RR, Ma F, Chen Y, et al. "Enhanced dosimetry procedures and assessment for EBT2 radiochromic film." *Med. Phys.* 2012;39(4):2147-55. doi:10.1118/1.3694100
 
 ## Theory
 
