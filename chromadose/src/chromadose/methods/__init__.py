@@ -5,6 +5,7 @@ from chromadose.methods.base import DoseSolver
 from chromadose.methods.mayer import MayerSolver
 from chromadose.methods.micke import MickeSolver
 from chromadose.methods.multigaussian import MultigaussianCalibration, MultigaussianSolver
+from chromadose.methods.weighted import SmoothedPerturbationSolver, WeightedSolver
 
 __all__ = [
     "ANNCalibration",
@@ -14,12 +15,16 @@ __all__ = [
     "MickeSolver",
     "MultigaussianCalibration",
     "MultigaussianSolver",
+    "SmoothedPerturbationSolver",
+    "WeightedSolver",
     "get_solver",
 ]
 
 _SOLVERS: dict[str, type] = {
     "micke": MickeSolver,
     "mayer": MayerSolver,
+    "weighted": WeightedSolver,
+    "smoothed": SmoothedPerturbationSolver,
 }
 
 
@@ -27,7 +32,7 @@ def get_solver(method: str) -> type:
     """Get a dose solver class by method name.
 
     Parameters:
-        method: One of "micke", "mayer".
+        method: One of "micke", "mayer", "weighted", "smoothed".
 
     Returns:
         The solver class (not an instance).

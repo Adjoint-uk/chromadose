@@ -35,6 +35,7 @@ nav:
     - Micke (2011): methods/micke.md
     - Mayer (2012): methods/mayer.md
     - Multigaussian (2018): methods/multigaussian.md
+    - Weighted and smoothed: methods/weighted.md
     - Neural Network: methods/ann.md
   - Analysis:
     - Gamma Analysis: analysis/gamma.md
