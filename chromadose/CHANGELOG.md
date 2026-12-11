@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-11
+
 ### Added
 - **`WeightedSolver`** (`--method weighted`): Micke's channel-common
   perturbation model fitted by generalised least squares, with each channel

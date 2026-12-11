@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use chromadose in your work, please cite it as below."
+title: "chromadose: multichannel radiochromic film dosimetry in Python"
+type: software
+authors:
+  - family-names: Finch
+    given-names: Christopher
+    # orcid: https://orcid.org/XXXX-XXXX-XXXX-XXXX  (add before JOSS submission)
+version: 0.10.0
+date-released: 2026-12-11
+license: MIT
+repository-code: "https://github.com/Adjoint-uk/chromadose"
+url: "https://chromadose.adjoint.uk/"
+keywords:
+  - radiochromic film
+  - dosimetry
+  - multichannel
+  - medical physics
+  - radiotherapy quality assurance

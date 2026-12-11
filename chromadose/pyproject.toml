@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "chromadose"
-version = "0.9.1"
+version = "0.10.0"
 description = "Modern multichannel radiochromic film dosimetry"
 readme = "README.md"
 license = {text = "MIT"}
