@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 # dedicated calibration objects (MultigaussianCalibration / ANNCalibration)
 # rather than the rational-function fit stored in a calibration JSON, so they
 # are only available through the Python API, not the CLI.
-_CLI_METHODS = ["micke", "mayer"]
+_CLI_METHODS = ["micke", "mayer", "weighted", "smoothed"]
 
 
 def main(argv: list[str] | None = None) -> int:

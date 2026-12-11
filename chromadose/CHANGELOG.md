@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`WeightedSolver`** (`--method weighted`): Micke's channel-common
+  perturbation model fitted by generalised least squares, with each channel
+  weighted by its inverse noise variance. Optional normal prior on the
+  perturbation (`perturbation_sd`), as in Méndez et al. (2014).
+- **`SmoothedPerturbationSolver`** (`--method smoothed`): fits the perturbation
+  per pixel, smooths the map spatially (`smoothing_mm`, default 1 mm), and
+  refits the dose with it held fixed, after the anticorrelated noise reduction
+  of dual-energy CT. Lowest dose noise of all solvers in simulation; not yet
+  validated on measured film.
+- `estimate_pixel_noise` estimates per-channel pixel noise from a film.
+
 ### Changed (dose results differ from 0.9.x)
 - **Micke solver now implements Micke et al. (2011).** It solves, per pixel,
   for a perturbation factor shared by all channels and returns the mean of
