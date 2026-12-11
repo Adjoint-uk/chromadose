@@ -10,8 +10,8 @@ Clinical use is the sole responsibility of a qualified medical physicist
 operating under their institution's QA programme. See DISCLAIMER.md.
 """
 
-from chromadose.calibration import Calibration
+from chromadose.calibration import Calibration, LateralCorrection
 from chromadose.core.types import BeamGeometry, CalibrationData, DoseMap, FilmScan
 
 __version__ = "0.9.1"
-__all__ = ["BeamGeometry", "Calibration", "CalibrationData", "DoseMap", "FilmScan"]
+__all__ = ["BeamGeometry", "Calibration", "CalibrationData", "DoseMap", "FilmScan", "LateralCorrection"]

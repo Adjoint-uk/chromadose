@@ -112,6 +112,7 @@ pip install chromadose[dev]      # Development tools
 - **DICOM RT Dose import** with resampling to film grid
 - **PDF QA reports** — dose maps, gamma, profiles in one document
 - **CLI** — full pipeline from command line
+- **Lateral scanner response correction** (Lewis & Chan 2015), per channel, for every method
 - **6-channel Multigaussian** — uses pre-irradiation scans for improved accuracy
 - **Fully vectorized** — no per-pixel Python loops
 - **Pure Python** — numpy + scipy only (torch optional for GPU)
@@ -140,6 +141,7 @@ pip install chromadose[dev]      # Development tools
 3. Mendez I, Polsak A, Hudej R, Casar B. "The Multigaussian method: a new approach to mitigating spatial heterogeneities with multichannel radiochromic film dosimetry." *Phys. Med. Biol.* 2018;63(17):175013.
 4. Chang L-Y, et al. "GANN: a generalized artificial neural network for multichannel radiochromic film dosimetry." *Phys. Med. Biol.* 2025.
 5. Low DA, et al. "A technique for the quantitative evaluation of dose distributions." *Med. Phys.* 1998;25(5):656-61.
+6. Lewis D, Chan MF. "Correcting lateral response artifacts from flatbed scanners for radiochromic film dosimetry." *Med. Phys.* 2015;42(1):416-29.
 
 ## License
 

@@ -384,3 +384,59 @@ class TestPixelSize:
         assert "--pixel-size not given" in capsys.readouterr().err
         assert main([*args, "--pixel-size", "0.353"]) == 0
         assert "--pixel-size not given" not in capsys.readouterr().err
+
+
+def _lateral_read(p_centre: np.ndarray, x_mm: np.ndarray, k: int) -> np.ndarray:
+    """Synthetic affine lateral artefact (Lewis & Chan form), strongest in blue."""
+    u = x_mm / 100.0
+    a = (0.002, 0.003, 0.004)[k] * u**2
+    b = 1.0 + (-0.015, -0.03, -0.06)[k] * u**2
+    return (p_centre - a) / b
+
+
+def _write_lateral_film(path: Path, dose: float, width_px: int, dpi: float, rows: int = 8) -> None:
+    """Uniform film centred on the bed, read with the lateral artefact."""
+    px = 25.4 / dpi
+    x = (np.arange(width_px) - 0.5 * (width_px - 1)) * px
+    chans = [
+        np.broadcast_to(_lateral_read(np.full(width_px, float(fp.pixel(np.array(dose)))), x, k),
+                        (rows, width_px))
+        for k, fp in enumerate((_RED, _GREEN, _BLUE))
+    ]
+    rgb = np.stack(chans, axis=-1).astype(np.float32)
+    tifffile.imwrite(path, rgb, photometric="rgb", resolution=(dpi, dpi), resolutionunit="INCH")
+
+
+class TestLateralCLI:
+    def test_fit_then_solve(self, tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+        dpi = 25.4  # 1 mm pixels
+        strips = []
+        for d in (0.0, 3.0, 8.0):
+            p = tmp_path / f"strip_{d}.tif"
+            _write_lateral_film(p, d, width_px=201, dpi=dpi)
+            strips.append(str(p))
+        lat = tmp_path / "lateral.json"
+        assert main(["lateral-fit", "--strips", *strips, "--interpolation", "polynomial",
+                     "--degree", "2", "--bin-mm", "2", "-o", str(lat)]) == 0
+        assert "Lateral correction saved" in capsys.readouterr().out
+
+        film = tmp_path / "film.tif"
+        _write_lateral_film(film, 2.0, width_px=181, dpi=dpi)
+        cal = tmp_path / "cal.json"
+        _write_calibration(cal)
+        raw_out = tmp_path / "raw.npy"
+        cor_out = tmp_path / "cor.npy"
+        assert main(["solve", "--film", str(film), "--cal", str(cal), "-o", str(raw_out)]) == 0
+        assert main(["solve", "--film", str(film), "--cal", str(cal), "--lateral", str(lat),
+                     "-o", str(cor_out)]) == 0
+        raw = np.load(raw_out)
+        cor = np.load(cor_out)
+        assert np.max(np.abs(raw - 2.0)) > 0.05
+        assert np.max(np.abs(cor - 2.0)) < 0.01
+
+    def test_fit_needs_two_strips(self, tmp_path: Path) -> None:
+        p = tmp_path / "s.tif"
+        _write_lateral_film(p, 1.0, width_px=101, dpi=25.4)
+        with pytest.raises(SystemExit):
+            main(["lateral-fit"])
+        assert main(["lateral-fit", "--strips", str(p), "-o", str(tmp_path / "l.json")]) == 1

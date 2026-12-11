@@ -37,6 +37,7 @@ nav:
     - Multigaussian (2018): methods/multigaussian.md
     - Weighted and smoothed: methods/weighted.md
     - Neural Network: methods/ann.md
+    - Lateral Scanner Correction: methods/lateral.md
   - Analysis:
     - Gamma Analysis: analysis/gamma.md
     - Dose Profiles: analysis/profiles.md

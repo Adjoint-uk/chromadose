@@ -32,6 +32,14 @@ dose_map.dose_b        # (H, W) blue channel dose
 dose_map.method        # "micke", "mayer", "weighted", "smoothed", "multigaussian", or "ann"
 ```
 
+## Lateral scanner response
+
+Flatbed scanners read films differently across the bed, and differently in each channel, so no multichannel method removes the effect on its own. Correct the films first with the [lateral scanner correction](lateral.md) (Lewis and Chan 2015), then use any solver:
+
+```python
+film = LateralCorrection.load("lateral.json").apply(film, origin_mm=-60.0)
+```
+
 ## What `uncertainty` means
 
 The field is not yet comparable across methods:

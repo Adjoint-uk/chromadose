@@ -23,7 +23,7 @@ Key advantages:
 - Uses the **full covariance structure** between channels
 - Naturally handles **inter-channel correlations**
 - Provides **principled uncertainty** from the probabilistic model
-- Mendez et al. report 1.0-1.2% standard deviation against a MatriXX array with pre-irradiation channels and lateral scanner correction. Those are their results with their implementation; chromadose has no lateral correction yet and has not reproduced them.
+- Mendez et al. report 1.0-1.2% standard deviation against a MatriXX array with pre-irradiation channels and lateral scanner correction. Those are their results with their implementation; chromadose has not reproduced them. Apply the [lateral scanner correction](lateral.md) to calibration and treatment films alike.
 
 ## How the model is built
 

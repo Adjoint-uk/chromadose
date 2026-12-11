@@ -41,6 +41,20 @@ cal.summary() # Human-readable summary string
 cal.plot_curves()  # matplotlib figure
 ```
 
+### `LateralCorrection`
+Lateral scanner response correction (Lewis and Chan 2015). See [Lateral Scanner Correction](methods/lateral.md).
+
+```python
+from chromadose.calibration import LateralCorrection
+
+lat = LateralCorrection.fit(positions_mm, roi_means)        # (n_films, n_positions, 3)
+lat = LateralCorrection.from_strips(strips, origin_mm=-110)  # uniform strips across the bed
+film = lat.apply(film, origin_mm=-60.0, axis=1)               # correct a FilmScan
+lat.correct_values(values, x_mm, "red")                       # correct ROI means
+lat.correction_std(values, x_mm, "red")                       # uncertainty from the fit
+lat.save("lateral.json"); LateralCorrection.load("lateral.json")
+```
+
 ### `FitParams`
 Rational function parameters for one channel: `pixel(D) = (r + sD) / (t + D)`
 
