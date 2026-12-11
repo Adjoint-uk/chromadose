@@ -235,3 +235,50 @@ class TestReport:
         )
         assert resp.status_code == 200, resp.text
         assert resp.content[:4] == b"%PDF"
+
+    def _shifted_pair(self) -> tuple[np.ndarray, np.ndarray]:
+        """A reference and a 4-pixel-shifted measurement whose pass rate depends on pixel size."""
+        y, x = np.mgrid[0:60, 0:60]
+        ref = 2.0 * np.exp(-((x - 30.0) ** 2 + (y - 30.0) ** 2) / 50.0)
+        meas = np.roll(ref, 4, axis=1)
+        return ref, meas
+
+    def test_report_gamma_matches_compare_step(self, client, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        """The PDF's gamma uses the caller's criteria and pixel size, like /api/gamma."""
+        import chromadose.io.report as report_mod
+
+        captured: dict = {}
+
+        def fake_generate_report(out, dose_map, *, gamma_result=None, **kwargs):  # type: ignore[no-untyped-def]
+            captured["gamma"] = gamma_result
+            out.write_bytes(b"%PDF-1.4 stub")
+
+        monkeypatch.setattr(report_mod, "generate_report", fake_generate_report)
+        ref, meas = self._shifted_pair()
+        common = {"criteria": "2/1", "threshold": "10", "pixel_size_mm": "0.353"}
+        files = {
+            "measured": ("m.npy", npy_bytes(meas), "application/octet-stream"),
+            "reference": ("r.npy", npy_bytes(ref), "application/octet-stream"),
+        }
+        resp = client.post("/api/report", data=common, files=files)
+        assert resp.status_code == 200, resp.text
+        files = {
+            "measured": ("m.npy", npy_bytes(meas), "application/octet-stream"),
+            "reference": ("r.npy", npy_bytes(ref), "application/octet-stream"),
+        }
+        gamma = client.post("/api/gamma", data=common, files=files).json()
+        assert captured["gamma"].criteria == gamma["criteria"]
+        assert captured["gamma"].pass_rate == pytest.approx(gamma["pass_rate"])
+        assert gamma["pass_rate"] < 1.0  # the case is sensitive to pixel size
+
+    def test_report_with_reference_requires_pixel_size(self, client) -> None:  # type: ignore[no-untyped-def]
+        ref, meas = self._shifted_pair()
+        resp = client.post(
+            "/api/report",
+            files={
+                "measured": ("m.npy", npy_bytes(meas), "application/octet-stream"),
+                "reference": ("r.npy", npy_bytes(ref), "application/octet-stream"),
+            },
+        )
+        assert resp.status_code == 422
+        assert "pixel_size_mm" in resp.text

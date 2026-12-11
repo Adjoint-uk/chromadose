@@ -92,11 +92,17 @@ async def report(
     title: str = Form("Film Dosimetry QA Report"),
     patient_id: str = Form(""),
     plan_name: str = Form(""),
+    criteria: str = Form("3/3", description="Dose%/DTA(mm) for the gamma section"),
+    threshold: float = Form(10.0, description="Dose threshold (% of max)"),
+    pixel_size_mm: float | None = Form(
+        None, description="Pixel size in mm (25.4 / scan DPI); required with a reference"
+    ),
 ) -> Response:
     """Generate a PDF QA report."""
     ref_bytes = await reference.read() if reference is not None else None
     data = _run(
         services.build_report, await measured.read(), ref_bytes,
         title=title, patient_id=patient_id, plan_name=plan_name,
+        criteria=criteria, threshold=threshold, pixel_size_mm=pixel_size_mm,
     )
     return _file_response(data, "report.pdf", "application/pdf")

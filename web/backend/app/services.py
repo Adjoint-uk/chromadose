@@ -67,6 +67,38 @@ def parse_criteria(criteria: str) -> tuple[float, float]:
         raise ValueError(f"criteria values must be numbers; got {criteria!r}") from None
 
 
+def _gamma(
+    ref: NDArray[np.floating],
+    meas: NDArray[np.floating],
+    *,
+    criteria: str,
+    threshold: float,
+    pixel_size_mm: float | None,
+) -> Any:
+    """Gamma analysis with the caller's criteria and the film's real pixel size.
+
+    Shared by the SR and PDF exports so they report the same pass rate as
+    /api/gamma. The pixel size is required: the library's 1 mm default is wrong
+    for any real scan (0.35 mm at 72 dpi).
+    """
+    from chromadose.analysis.gamma import gamma_2d
+
+    if pixel_size_mm is None:
+        raise ValueError("pixel_size_mm is required when a reference is given")
+    if pixel_size_mm <= 0:
+        raise ValueError("pixel_size_mm must be greater than zero")
+    if meas.shape != ref.shape:
+        raise ValueError(f"measured {meas.shape} and reference {ref.shape} shapes differ")
+    dose_crit, dta_crit = parse_criteria(criteria)
+    return gamma_2d(
+        ref, meas,
+        dose_criteria=dose_crit,
+        distance_criteria_mm=dta_crit,
+        pixel_size_mm=pixel_size_mm,
+        dose_threshold_pct=threshold,
+    )
+
+
 def build_calibration(films: Sequence[bytes], doses: Sequence[float]) -> dict[str, Any]:
     """Build a calibration JSON from calibration film scans and known doses.
 
@@ -233,17 +265,9 @@ def export_sr(
     meas = _load_npy(measured)
     gamma_result = None
     if reference:
-        from chromadose.analysis.gamma import gamma_2d
-
-        if pixel_size_mm <= 0:
-            raise ValueError("pixel_size_mm must be greater than zero")
-        dose_crit, dta_crit = parse_criteria(criteria)
-        gamma_result = gamma_2d(
+        gamma_result = _gamma(
             _load_npy(reference), meas,
-            dose_criteria=dose_crit,
-            distance_criteria_mm=dta_crit,
-            pixel_size_mm=pixel_size_mm,
-            dose_threshold_pct=threshold,
+            criteria=criteria, threshold=threshold, pixel_size_mm=pixel_size_mm,
         )
 
     with _temp_file(b"", ".dcm") as out:
@@ -268,6 +292,9 @@ def build_report(
     title: str,
     patient_id: str,
     plan_name: str,
+    criteria: str = "3/3",
+    threshold: float = 10.0,
+    pixel_size_mm: float | None = None,
 ) -> bytes:
     """Generate a PDF QA report, returned as bytes."""
     from chromadose.core.types import DoseMap
@@ -284,9 +311,9 @@ def build_report(
     )
     gamma_result = None
     if ref is not None:
-        from chromadose.analysis.gamma import gamma_2d
-
-        gamma_result = gamma_2d(ref, meas)
+        gamma_result = _gamma(
+            ref, meas, criteria=criteria, threshold=threshold, pixel_size_mm=pixel_size_mm
+        )
 
     with _temp_file(b"", ".pdf") as out:
         generate_report(

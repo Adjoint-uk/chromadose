@@ -544,6 +544,9 @@
       form.append("title", $("#x-title").value);
       form.append("patient_id", pid);
       form.append("plan_name", plan);
+      form.append("criteria", numberAt("dose-crit") + "/" + numberAt("dta-crit"));
+      form.append("threshold", numberAt("threshold"));
+      form.append("pixel_size_mm", numberAt("pixel"));
     }
     return form;
   }
