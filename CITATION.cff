@@ -5,7 +5,7 @@ type: software
 authors:
   - family-names: Finch
     given-names: Christopher
-    # orcid: https://orcid.org/XXXX-XXXX-XXXX-XXXX  (add before JOSS submission)
+    orcid: "https://orcid.org/0009-0001-9557-890X"
 version: 0.10.0
 date-released: 2026-12-11
 license: MIT

@@ -8,7 +8,7 @@ tags:
   - radiochromic film
 authors:
   - name: Christopher Finch
-    orcid: 0000-0000-0000-0000  # TODO: Chris's ORCID
+    orcid: 0009-0001-9557-890X
     affiliation: 1
 affiliations:
   - name: TODO (Adjoint, or Chris's institution)
