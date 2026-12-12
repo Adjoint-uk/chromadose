@@ -85,6 +85,16 @@ Good first issues are labelled `good first issue` on GitHub.
   ("on synthetic data", "on the test phantom") and never imply
   clinical fitness for purpose.
 
+## Releasing (maintainers)
+
+1. Bump `version` in `chromadose/pyproject.toml`, move the CHANGELOG
+   `[Unreleased]` entries under the new version, commit to `main`.
+2. Tag and push: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The `Publish to PyPI` workflow builds the package and uploads it via
+   PyPI Trusted Publishing (no API token). It refuses to publish if the
+   tag does not match the `pyproject.toml` version. To publish a tag
+   that already exists, run the workflow by hand from the Actions tab.
+
 ## Areas where help is especially welcome
 
 See the [GitHub Issues](https://github.com/Adjoint-uk/chromadose/issues) and [milestones](https://github.com/Adjoint-uk/chromadose/milestones) for the live roadmap. High-impact areas:
