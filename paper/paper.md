@@ -155,7 +155,8 @@ takes responsibility for all of the content.
 
 # Acknowledgements
 
-TODO: funding (or "This work received no specific funding") and any people
-or clinical partners to thank.
+This work received no external funding.
+
+TODO: any people or clinical partners to thank.
 
 # References
