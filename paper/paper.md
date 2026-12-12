@@ -18,7 +18,8 @@ bibliography: paper.bib
 ---
 
 <!--
-DRAFT for JOSS, written 2026-12-11. Items marked TODO need Chris.
+DRAFT for JOSS, written 2026-12-11, updated 2026-12-12. Items marked TODO
+need Chris.
 Target length 750-1,750 words (JOSS). Build the PDF with the
 "Draft JOSS paper" GitHub Action (.github/workflows/draft-pdf.yml).
 -->
@@ -85,7 +86,8 @@ Three open-source Python projects exist. OMG Dosimetry [@OMGDosimetry]
 implements the Mayer method with per-pixel lateral correction, registration
 and gamma analysis. Dosepy [@Dosepy] offers a desktop interface, lateral
 correction and uncertainty analysis. FilmQADose [@FilmQADose] provides single-
-and multichannel conversion with plan comparison. Each is built around one
+and Micke-type multichannel conversion with a desktop interface and plan
+comparison, without lateral correction. Each is built around one
 conversion method and a clinical workflow.
 
 `chromadose` differs in aim: it is a platform for comparing methods. It
@@ -141,17 +143,33 @@ implementation, but it is not yet evidence of use.
 
 # AI usage disclosure
 
+<!--
+DRAFT written by Claude from the project history, 2026-12-12. Chris: this is
+your statement, so correct anything that is wrong or overstated, then delete
+this comment.
+-->
+
 Generative AI was used extensively in developing `chromadose`. Claude
-(Anthropic; Claude Opus models, 2026) wrote much of the code, the tests, the
-documentation and a first draft of this paper, working from instructions and
-review by the author. TODO (Chris to confirm and expand): the author chose
-the methods to implement and the source papers to follow, identified the
-discrepancies between the implementations and those papers, designed the
-validation approach (simulated films with known ground truth, and the
-measured-film studies), and reviewed and accepted each change. Correctness was
-checked with tests that encode the published models, simulation studies with
-known dose, and comparison with the equations in the cited papers. The author
-takes responsibility for all of the content.
+(Anthropic; Claude Opus models, 2026) wrote most of the code, the tests, the
+documentation and a first draft of this paper, and carried out literature
+reviews and simulation studies at the author's request.
+
+The author directed the work and made its scientific decisions: setting the
+scope of the library, choosing which published methods to implement and which
+papers to follow, and deciding which additions to make, namely the lateral
+scanner correction of @Lewis2015 and the noise-weighted and smoothed solvers.
+When an AI-assisted review of the code against the source papers found
+discrepancies, the author decided which to correct, including the missing
+shared perturbation term in the Micke solver and the piecewise-linear
+interpolation in the Multigaussian solver. The author also chose the research
+direction that the library supports (a calibration study across film lots),
+sought measured films from a clinical partner, reviewed each change before it
+was merged, and decided to publish.
+
+Correctness was checked with tests that encode the published models,
+simulation studies with known dose, and comparison with the equations in the
+cited papers. The AI-generated text of this paper was reviewed and edited by
+the author, who takes responsibility for all of the content.
 
 # Acknowledgements
 
