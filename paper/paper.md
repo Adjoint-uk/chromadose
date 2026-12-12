@@ -11,7 +11,7 @@ authors:
     orcid: 0009-0001-9557-890X
     affiliation: 1
 affiliations:
-  - name: TODO (Adjoint, or Chris's institution)
+  - name: Adjoint Research (Adjoint Ltd), United Kingdom
     index: 1
 date: 11 December 2026
 bibliography: paper.bib

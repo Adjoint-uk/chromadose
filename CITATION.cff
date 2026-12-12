@@ -5,6 +5,7 @@ type: software
 authors:
   - family-names: Finch
     given-names: Christopher
+    affiliation: "Adjoint Research (Adjoint Ltd), United Kingdom"
     orcid: "https://orcid.org/0009-0001-9557-890X"
 version: 0.10.0
 date-released: 2026-12-11
