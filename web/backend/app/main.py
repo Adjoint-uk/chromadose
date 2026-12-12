@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.limits import UploadLimitMiddleware
 from app.routers import dicom_io, dosimetry, health
 
 # web/backend/app/main.py -> web/frontend. Override with CHROMADOSE_FRONTEND_DIR
@@ -43,6 +44,10 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # Cap request bodies (CHROMADOSE_MAX_UPLOAD_MB). Added last so it runs
+    # first, before anything reads the body.
+    app.add_middleware(UploadLimitMiddleware)
 
     app.include_router(health.router)
     app.include_router(dosimetry.router)

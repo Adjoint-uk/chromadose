@@ -12,14 +12,21 @@ the library and CLI are untouched.
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET  | `/api/health` | Liveness + chromadose version |
-| POST | `/api/calibrate` | Build a calibration from calibration film TIFFs + doses |
-| POST | `/api/solve` | Convert a film TIFF to a dose map (returns stats + PNG preview + `.npy`) |
+| GET  | `/api/health` | Liveness, chromadose version, methods (with validation status), upload cap |
+| POST | `/api/calibrate` | Build a calibration from calibration film TIFFs + doses (optional lateral correction JSON) |
+| POST | `/api/solve` | Convert a film TIFF to a dose map with `micke`, `mayer`, `weighted` or `smoothed` (experimental), optionally lateral corrected; returns stats, warnings, PNG preview, `.npy` |
 | POST | `/api/gamma` | Gamma analysis between measured and reference `.npy` |
 | POST | `/api/plan-geometry` | IEC 61217 beam geometry from a DICOM RT Plan |
 | POST | `/api/export/rtdose` | Dose `.npy` → DICOM RT Dose download |
 | POST | `/api/export/sr` | QA result → DICOM Structured Report download |
 | POST | `/api/report` | Measured (± reference) → PDF QA report download |
+
+Multigaussian and ANN are not offered: they need calibration objects built from
+the full pixel distributions of the calibration films, which the calibration
+JSON does not hold. Lateral correction files come from `chromadose lateral-fit`.
+
+Every request body is capped at `CHROMADOSE_MAX_UPLOAD_MB` (default 100 MB, which is also the Cloudflare free-plan limit);
+larger uploads get a 413.
 
 Interactive docs are served at `/docs` (Swagger) and `/redoc` when running.
 

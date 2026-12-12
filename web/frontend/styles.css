@@ -113,6 +113,15 @@ code { font: 0.9em var(--mono); background: var(--surface-2); padding: 1px 5px; 
   padding: 8px 20px; font-size: 0.85rem; border-bottom: 1px solid var(--line);
 }
 .banner strong { font-weight: 650; }
+.banner.privacy { background: var(--bad-soft); color: var(--bad); }
+
+details.lateral { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+details.lateral summary { cursor: pointer; font-size: 0.9rem; color: var(--muted); }
+details.lateral[open] summary { color: var(--text); margin-bottom: 4px; }
+details.lateral .link { margin-left: 10px; font-size: 0.85rem; }
+#method-experimental { margin-top: 10px; }
+.callout.notes { margin-top: 12px; padding-left: 30px; }
+.callout.notes li + li { margin-top: 4px; }
 
 /* ---------- layout ---------- */
 

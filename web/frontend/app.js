@@ -2,7 +2,7 @@
  *
  * A dependency-free single-page app over the FastAPI backend (/api/*). State
  * lives in memory only: nothing is written to localStorage or cookies, because
- * exports can carry patient identifiers.
+ * exports can carry identifiers. The UI asks for anonymised case IDs only.
  */
 (function () {
   "use strict";
@@ -20,8 +20,17 @@
     reference: null,    // File
     lastMethod: "",
     gammaDone: false,
-    planFile: null
+    planFile: null,
+    calLateral: null,   // File: lateral correction JSON for calibration films
+    solveLateral: null, // File: lateral correction JSON for the treatment film
+    methodInfo: {},     // name -> { label, description, validated }
+    maxUploadBytes: 0   // per-request cap reported by the server; 0 = unknown
   };
+
+  var FALLBACK_METHODS = [
+    { name: "micke", label: "Micke (multichannel)", description: "", validated: true },
+    { name: "mayer", label: "Mayer (multichannel)", description: "", validated: true }
+  ];
 
   /* ---------- helpers ---------- */
 
@@ -59,6 +68,13 @@
 
   // POST multipart form data; resolves JSON or a Blob. Rejects with a readable Error.
   function api(path, form, wantBlob) {
+    var total = 0;
+    form.forEach(function (v) { if (v && typeof v.size === "number") { total += v.size; } });
+    if (state.maxUploadBytes && total > state.maxUploadBytes) {
+      return Promise.reject(new Error(
+        "These files total " + (total / 1e6).toFixed(1) + " MB, over the server's limit of " +
+        (state.maxUploadBytes / 1e6).toFixed(0) + " MB per request. Crop the scans or lower the scan resolution."));
+    }
     return fetch(path, { method: "POST", body: form }).then(function (res) {
       if (res.ok) { return wantBlob ? res.blob() : res.json(); }
       return res.json().catch(function () { return null; }).then(function (body) {
@@ -207,27 +223,71 @@
       ver.className = "ver";
       ver.textContent = " · chromadose " + h.chromadose_version;
       text.appendChild(ver);
-      var sel = $("#method");
-      sel.textContent = "";
-      (h.methods || ["micke"]).forEach(function (m) {
-        var o = document.createElement("option");
-        o.value = m;
-        o.textContent = m.charAt(0).toUpperCase() + m.slice(1);
-        sel.appendChild(o);
+      var info = h.method_info || (h.methods || ["micke"]).map(function (m) {
+        return { name: m, label: m.charAt(0).toUpperCase() + m.slice(1), description: "", validated: true };
       });
+      fillMethods(info);
+      if (h.max_upload_mb) {
+        state.maxUploadBytes = h.max_upload_mb * 1e6;
+        $("#upload-limit").textContent = "Uploads are limited to " + Math.round(h.max_upload_mb) + " MB per request.";
+      }
     }).catch(function () {
       box.className = "status down";
       text.textContent = "Server unreachable";
-      var sel = $("#method");
-      if (!sel.options.length) {
-        ["micke", "mayer"].forEach(function (m) {
-          var o = document.createElement("option");
-          o.value = m;
-          o.textContent = m.charAt(0).toUpperCase() + m.slice(1);
-          sel.appendChild(o);
-        });
-      }
+      if (!$("#method").options.length) { fillMethods(FALLBACK_METHODS); }
     });
+  }
+
+  function fillMethods(list) {
+    var sel = $("#method");
+    var current = sel.value;
+    sel.textContent = "";
+    state.methodInfo = {};
+    list.forEach(function (m) {
+      state.methodInfo[m.name] = m;
+      var o = document.createElement("option");
+      o.value = m.name;
+      o.textContent = m.label || m.name;
+      sel.appendChild(o);
+    });
+    if (current && state.methodInfo[current]) { sel.value = current; }
+    updateMethodUI();
+  }
+
+  function updateMethodUI() {
+    var m = state.methodInfo[$("#method").value] || {};
+    var experimental = m.validated === false;
+    // The experimental callout says it all; don't repeat the caveat above it.
+    $("#method-desc").textContent = experimental ? "" : (m.description || "");
+    $("#method-experimental").hidden = !experimental;
+    $("#smoothing-field").hidden = m.name !== "smoothed";
+  }
+
+  // Optional lateral-correction JSON picker: input, name label, remove button.
+  function lateralPicker(prefix, key) {
+    var input = $("#" + prefix + "-lateral");
+    var name = $("#" + prefix + "-lateral-name");
+    var clear = $("#" + prefix + "-lateral-clear");
+    function set(file) {
+      state[key] = file;
+      name.textContent = file ? file.name : "None";
+      clear.hidden = !file;
+    }
+    input.addEventListener("change", function () {
+      var f = input.files[0];
+      input.value = "";
+      if (!f) { return; }
+      f.text().then(function (txt) {
+        var data = JSON.parse(txt);
+        if (!data.format || !data.channels) { throw new Error("not lateral"); }
+        set(f);
+      }).catch(function () {
+        set(null);
+        message(prefix === "cal" ? "calibrate" : "solve", "error",
+          "That file is not a chromadose lateral correction (make one with chromadose lateral-fit).");
+      });
+    });
+    clear.addEventListener("click", function () { set(null); });
   }
 
   /* ---------- 1 · calibrate ---------- */
@@ -367,11 +427,15 @@
       var form = new FormData();
       form.append("doses", doses.join(","));
       state.calFiles.forEach(function (r) { form.append("films", r.file, r.file.name); });
+      if (state.calLateral) { form.append("lateral", state.calLateral, state.calLateral.name); }
       message("calibrate", "info", "Fitting response curves…");
       busy(btn, function () { return api("/api/calibrate", form); }).then(function (cal) {
-        showCalibration(cal, "Calibration built from " + state.calFiles.length + " films.");
+        showCalibration(cal, "Calibration built from " + state.calFiles.length + " films" +
+          (state.calLateral ? ", with lateral correction." : "."));
       }).catch(function (e) { message("calibrate", "error", e.message); });
     });
+
+    lateralPicker("cal", "calLateral");
 
     $("#cal-json").addEventListener("change", function () {
       var f = this.files[0];
@@ -397,6 +461,9 @@
   /* ---------- 2 · solve ---------- */
 
   function initSolve() {
+    $("#method").addEventListener("change", updateMethodUI);
+    lateralPicker("solve", "solveLateral");
+
     dropzone($("#film-drop"), function (files) {
       state.filmFile = files[0];
       fileLine("#film-name", state.filmFile.name);
@@ -410,6 +477,12 @@
       form.append("film", state.filmFile, state.filmFile.name);
       form.append("calibration", new Blob([JSON.stringify(state.calibration)], { type: "application/json" }), "calibration.json");
       form.append("method", method);
+      if (method === "smoothed") { form.append("smoothing_mm", $("#smoothing-mm").value || "1.0"); }
+      if (state.solveLateral) {
+        form.append("lateral", state.solveLateral, state.solveLateral.name);
+        if ($("#lateral-origin").value !== "") { form.append("lateral_origin_mm", $("#lateral-origin").value); }
+        form.append("lateral_axis", $("#lateral-axis").value);
+      }
       message("solve", "info", "Calculating dose…");
       busy(btn, function () { return api("/api/solve", form); }).then(function (res) {
         var stats = $("#solve-stats");
@@ -418,6 +491,14 @@
         stats.appendChild(stat("Mean", fmt(res.mean_dose_gy), "Gy"));
         stats.appendChild(stat("Mean uncertainty", fmt(res.mean_uncertainty_gy), "Gy"));
         stats.appendChild(stat("Size", res.shape[1] + " × " + res.shape[0], "px"));
+        var notes = $("#solve-notes");
+        notes.textContent = "";
+        (res.warnings || []).forEach(function (w) {
+          var li = document.createElement("li");
+          li.textContent = w;
+          notes.appendChild(li);
+        });
+        notes.hidden = !notes.children.length;
         $("#solve-img").src = res.preview_png;
         $("#solve-result").hidden = false;
         applyFilmScale(res);
@@ -425,7 +506,8 @@
         $("#x-method").value = method;
         state.measured = {
           blob: b64ToBlob(res.dose_npy_b64),
-          label: "Dose map from " + state.filmFile.name + " (" + method + ")"
+          label: "Dose map from " + state.filmFile.name + " (" + method +
+            (res.lateral_corrected ? ", lateral corrected" : "") + ")"
         };
         refresh();
         message("solve", "ok", "Dose map ready.");
@@ -518,7 +600,10 @@
 
   function exportForm(kind) {
     var form = new FormData();
-    var name = $("#x-patient-name").value, pid = $("#x-patient-id").value, plan = $("#x-plan").value;
+    // One anonymised case ID fills both DICOM patient name and ID: some systems
+    // refuse an RT Dose with an empty name, and there is no reason to ask twice.
+    var caseId = $("#x-case-id").value.trim(), plan = $("#x-plan").value;
+    var name = caseId, pid = caseId;
     var measured = state.measured.blob;
 
     if (kind === "rtdose") {

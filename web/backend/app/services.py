@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import tempfile
+import warnings
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
@@ -20,7 +21,38 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-CLI_METHODS = ("micke", "mayer")
+# Dose solvers the web app offers. Each takes the standard calibration JSON.
+# Multigaussian and ANN are left out: they need their own calibration objects
+# built from the full pixel distributions of the calibration films, which the
+# calibration JSON does not hold.
+METHODS: dict[str, dict[str, Any]] = {
+    "micke": {
+        "label": "Micke (multichannel)",
+        "description": "Micke et al. 2011. Corrects film thickness and scanner "
+        "variation common to all three channels.",
+        "validated": True,
+    },
+    "mayer": {
+        "label": "Mayer (multichannel)",
+        "description": "Mayer et al. 2012. Closed-form variant of the Micke correction.",
+        "validated": True,
+    },
+    "weighted": {
+        "label": "Weighted (noise-weighted Micke)",
+        "description": "Micke's model fitted by least squares with each channel "
+        "weighted by its pixel noise, estimated from the film (Mendez et al. 2014).",
+        "validated": True,
+    },
+    "smoothed": {
+        "label": "Smoothed perturbation (experimental)",
+        "description": "Smooths the thickness map before refitting dose, which "
+        "cuts noise. Tested only in simulation: not yet validated on real film, "
+        "and the right smoothing length for real EBT3 is not known.",
+        "validated": False,
+    },
+}
+CLI_METHODS = tuple(METHODS)
+DEFAULT_SMOOTHING_MM = 1.0
 
 
 @contextmanager
@@ -47,6 +79,26 @@ def _load_npy(data: bytes) -> NDArray[np.floating]:
     except (OSError, ValueError) as exc:
         raise ValueError(f"invalid .npy file: {exc}") from exc
     return np.asarray(array, dtype=np.float64)
+
+
+def _load_lateral(data: bytes) -> Any:
+    """Parse a lateral correction JSON (from ``chromadose lateral-fit``)."""
+    from chromadose.calibration.lateral import LateralCorrection
+
+    try:
+        return LateralCorrection.from_dict(json.loads(data))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError("lateral correction is not valid JSON") from exc
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"lateral correction is missing a field: {exc}") from exc
+
+
+def _apply_lateral(scan: Any, lateral: Any, origin_mm: float | None, axis: int) -> Any:
+    if lateral is None:
+        return scan
+    if axis not in (0, 1):
+        raise ValueError("lateral_axis must be 0 or 1")
+    return lateral.apply(scan, origin_mm=origin_mm, axis=axis)
 
 
 def npy_to_b64(array: NDArray[np.floating]) -> str:
@@ -99,10 +151,18 @@ def _gamma(
     )
 
 
-def build_calibration(films: Sequence[bytes], doses: Sequence[float]) -> dict[str, Any]:
+def build_calibration(
+    films: Sequence[bytes],
+    doses: Sequence[float],
+    *,
+    lateral: bytes | None = None,
+    lateral_axis: int = 1,
+) -> dict[str, Any]:
     """Build a calibration JSON from calibration film scans and known doses.
 
-    Uses the central 50% of each film as the ROI, matching the CLI.
+    Uses the central 50% of each film as the ROI, matching the CLI. With a
+    lateral correction, each film is corrected first, assumed centred on the
+    bed, as the CLI does.
     """
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
@@ -112,8 +172,14 @@ def build_calibration(films: Sequence[bytes], doses: Sequence[float]) -> dict[st
     if len(films) < 2:
         raise ValueError("at least two calibration films are required")
 
+    correction = _load_lateral(lateral) if lateral else None
     with ExitStack() as stack:
-        scans = [load_tiff(stack.enter_context(_temp_file(b, ".tif"))) for b in films]
+        scans = [
+            _apply_lateral(
+                load_tiff(stack.enter_context(_temp_file(b, ".tif"))), correction, None, lateral_axis
+            )
+            for b in films
+        ]
         pixel_values = np.zeros((len(doses), 3))
         for i, film in enumerate(scans):
             h, w = film.shape
@@ -134,10 +200,28 @@ def build_calibration(films: Sequence[bytes], doses: Sequence[float]) -> dict[st
         return result
 
 
-def solve_dose(film: bytes, calibration: dict[str, Any], method: str) -> dict[str, Any]:
-    """Convert a film scan to a dose map using a calibration."""
-    if method not in CLI_METHODS:
-        raise ValueError(f"unknown method {method!r}; choose from {', '.join(CLI_METHODS)}")
+def solve_dose(
+    film: bytes,
+    calibration: dict[str, Any],
+    method: str,
+    *,
+    lateral: bytes | None = None,
+    lateral_origin_mm: float | None = None,
+    lateral_axis: int = 1,
+    smoothing_mm: float | None = None,
+) -> dict[str, Any]:
+    """Convert a film scan to a dose map using a calibration.
+
+    ``lateral`` is an optional lateral scanner correction JSON, applied to the
+    film before solving. ``smoothing_mm`` sets the kernel of the smoothed
+    method and is ignored by the others. Warnings the library raises (assumed
+    dpi, film outside the lateral correction's range) are returned to the
+    caller rather than lost in the server log.
+    """
+    if method not in METHODS:
+        raise ValueError(f"unknown method {method!r}; choose from {', '.join(METHODS)}")
+    if smoothing_mm is not None and not smoothing_mm > 0:
+        raise ValueError("smoothing_mm must be greater than zero")
 
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
@@ -150,7 +234,20 @@ def solve_dose(film: bytes, calibration: dict[str, Any], method: str) -> dict[st
     ) as film_path:
         cal = Calibration.load(cal_path)
         scan = load_tiff(film_path)
-        result = get_solver(method)().solve(scan, cal.result)
+        correction = _load_lateral(lateral) if lateral else None
+        solver_cls = get_solver(method)
+        if method == "smoothed":
+            solver = solver_cls(smoothing_mm=smoothing_mm or DEFAULT_SMOOTHING_MM)
+        else:
+            solver = solver_cls()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            scan = _apply_lateral(scan, correction, lateral_origin_mm, lateral_axis)
+            result = solver.solve(scan, cal.result)
+
+    notes = list(dict.fromkeys(str(w.message) for w in caught))
+    if not METHODS[method]["validated"]:
+        notes.insert(0, f"The {method} method is experimental and not yet validated on real film.")
 
     dose = np.asarray(result.dose, dtype=np.float64)
     return {
@@ -163,6 +260,9 @@ def solve_dose(film: bytes, calibration: dict[str, Any], method: str) -> dict[st
         "max_dose_gy": float(np.max(dose)),
         "mean_dose_gy": float(np.mean(dose)),
         "mean_uncertainty_gy": float(np.mean(result.uncertainty)),
+        "validated": bool(METHODS[method]["validated"]),
+        "lateral_corrected": correction is not None,
+        "warnings": notes,
         "preview_png": array_to_png_datauri(dose, label="Dose (Gy)"),
         "dose_npy_b64": npy_to_b64(dose),
     }

@@ -25,12 +25,23 @@ def _parse_floats(raw: str) -> list[float]:
 async def calibrate(
     doses: str = Form(..., description="Known doses in Gy, e.g. '0,0.5,1,2,4,7'"),
     films: list[UploadFile] = File(..., description="Calibration film TIFFs, one per dose"),
+    lateral: UploadFile | None = File(
+        None, description="Optional lateral scanner correction JSON (chromadose lateral-fit)"
+    ),
+    lateral_axis: int = Form(1, description="Image axis across the scanner bed (1 = columns)"),
 ) -> dict[str, Any]:
-    """Build a calibration from calibration film scans and their known doses."""
+    """Build a calibration from calibration film scans and their known doses.
+
+    With a lateral correction, each calibration film is corrected first and
+    assumed to be centred on the scanner bed.
+    """
     dose_values = _parse_floats(doses)
     film_bytes = [await f.read() for f in films]
+    lateral_bytes = await lateral.read() if lateral is not None else None
     try:
-        return services.build_calibration(film_bytes, dose_values)
+        return services.build_calibration(
+            film_bytes, dose_values, lateral=lateral_bytes, lateral_axis=lateral_axis
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -39,7 +50,21 @@ async def calibrate(
 async def solve(
     film: UploadFile = File(..., description="Treatment film TIFF"),
     calibration: UploadFile = File(..., description="Calibration JSON from /api/calibrate"),
-    method: str = Form("micke", description="Dose solving method: micke or mayer"),
+    method: str = Form(
+        "micke", description="Dose solving method: " + ", ".join(services.METHODS)
+    ),
+    smoothing_mm: float | None = Form(
+        None, description="Smoothing kernel SD in mm (smoothed method only; default 1.0)"
+    ),
+    lateral: UploadFile | None = File(
+        None, description="Optional lateral scanner correction JSON (chromadose lateral-fit)"
+    ),
+    lateral_origin_mm: float | None = Form(
+        None,
+        description="Lateral position (mm from bed centre) of the film's first pixel; "
+        "default: film centred on the bed",
+    ),
+    lateral_axis: int = Form(1, description="Image axis across the scanner bed (1 = columns)"),
 ) -> dict[str, Any]:
     """Convert a scanned film to a dose map."""
     try:
@@ -47,7 +72,13 @@ async def solve(
     except json.JSONDecodeError as exc:
         raise HTTPException(status_code=422, detail="calibration is not valid JSON") from exc
     try:
-        return services.solve_dose(await film.read(), cal, method)
+        return services.solve_dose(
+            await film.read(), cal, method,
+            lateral=await lateral.read() if lateral is not None else None,
+            lateral_origin_mm=lateral_origin_mm,
+            lateral_axis=lateral_axis,
+            smoothing_mm=smoothing_mm,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 

@@ -36,6 +36,11 @@
     <strong>Research use only — not a medical device.</strong>
     Results are for method development and QA research, and must be reviewed by a qualified medical physicist.
   </div>
+  <div class="banner privacy" role="note" id="privacy-banner">
+    <strong>Do not upload patient-identifiable data.</strong>
+    This is not a secure clinical system. Use film scans and anonymised IDs only, and anonymise any DICOM file before you upload it.
+    <span id="upload-limit"></span>
+  </div>
 
   <div class="shell">
     <nav class="steps" aria-label="Workflow">
@@ -73,6 +78,17 @@
             </table>
             <p class="hint">Doses are guessed from filenames like <code>cal_2Gy.tif</code>. Check each one before continuing.</p>
           </div>
+
+          <details class="lateral" id="cal-lateral-box">
+            <summary>Lateral scanner correction (optional)</summary>
+            <p class="hint">A correction fitted with <code>chromadose lateral-fit</code> (Lewis &amp; Chan 2015). Each calibration film is corrected first, assumed centred on the scanner bed. Use the same correction when you calculate dose.</p>
+            <label class="file-inline">
+              <span class="btn">Choose lateral.json</span>
+              <input type="file" id="cal-lateral" accept=".json,application/json">
+              <span class="file-name" id="cal-lateral-name">None</span>
+            </label>
+            <button type="button" class="link" id="cal-lateral-clear" hidden>Remove</button>
+          </details>
 
           <div class="actions">
             <button type="button" class="btn primary" id="btn-calibrate" disabled>Build calibration</button>
@@ -129,7 +145,30 @@
               <span>Method</span>
               <select id="method"></select>
             </label>
+            <label class="field" id="smoothing-field" hidden>
+              <span>Smoothing length (mm)</span>
+              <input type="number" id="smoothing-mm" step="0.1" min="0.1" value="1.0">
+            </label>
           </div>
+          <p class="hint" id="method-desc"></p>
+          <p class="callout" id="method-experimental" hidden><strong>Experimental.</strong> Smooths the film-thickness map before refitting dose, which cuts noise. It has only been tested on simulated film. It is not yet validated on real scans, and the right smoothing length for real EBT3 is not known. Compare its result with Micke before relying on it.</p>
+
+          <details class="lateral" id="solve-lateral-box">
+            <summary>Lateral scanner correction (optional)</summary>
+            <p class="hint">Apply a correction fitted with <code>chromadose lateral-fit</code>. Use the same correction the calibration films were built with.</p>
+            <label class="file-inline">
+              <span class="btn">Choose lateral.json</span>
+              <input type="file" id="solve-lateral" accept=".json,application/json">
+              <span class="file-name" id="solve-lateral-name">None</span>
+            </label>
+            <button type="button" class="link" id="solve-lateral-clear" hidden>Remove</button>
+            <div class="field-row">
+              <label class="field"><span>First pixel position (mm from bed centre)</span><input type="number" id="lateral-origin" step="0.1" placeholder="Film centred"></label>
+              <label class="field"><span>Axis across the bed</span>
+                <select id="lateral-axis"><option value="1">Columns (x)</option><option value="0">Rows (y)</option></select>
+              </label>
+            </div>
+          </details>
 
           <div class="actions">
             <button type="button" class="btn primary" id="btn-solve" disabled>Calculate dose</button>
@@ -141,6 +180,7 @@
         <div class="card" id="solve-result" hidden>
           <h3>Dose map</h3>
           <div class="stats" id="solve-stats"></div>
+          <ul class="callout notes" id="solve-notes" hidden></ul>
           <img class="preview" id="solve-img" alt="Colour-mapped dose map, in Gy">
           <div class="actions">
             <button type="button" class="btn" id="btn-dose-download">Download dose.npy</button>
@@ -222,8 +262,7 @@
         <div class="card">
           <h3>Details</h3>
           <div class="field-row">
-            <label class="field"><span>Patient name</span><input type="text" id="x-patient-name" autocomplete="off"></label>
-            <label class="field"><span>Patient ID</span><input type="text" id="x-patient-id" autocomplete="off"></label>
+            <label class="field"><span>Case ID (anonymised, optional)</span><input type="text" id="x-case-id" placeholder="e.g. QA-2026-014" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span>Plan label</span><input type="text" id="x-plan" autocomplete="off"></label>
             <label class="field"><span>Film type</span><input type="text" id="x-film" placeholder="EBT3" autocomplete="off"></label>
             <label class="field"><span>Method</span><input type="text" id="x-method" autocomplete="off"></label>
@@ -236,7 +275,7 @@
             <label class="field"><span>Pixel size (mm)</span><input type="number" step="0.001" min="0.001" value="0.353" data-sync="pixel"></label>
           </div>
           <p class="hint pixel-note"></p>
-          <p class="hint">Patient identifiers are written into the exported files. Use anonymised IDs unless your department's policy says otherwise. Nothing is stored in your browser.</p>
+          <p class="hint">The case ID is written into the exported files as the DICOM patient name and ID. Leave it blank or use an anonymised code: never a real patient name, hospital number or NHS number. Nothing is stored in your browser.</p>
         </div>
 
         <div class="card">
@@ -255,6 +294,7 @@
       <section id="step-plan" class="panel" aria-labelledby="h-plan" hidden>
         <h2 id="h-plan">RT Plan geometry</h2>
         <p class="lede">Read the gantry, collimator and couch angles (IEC 61217) of each beam from a DICOM RT Plan.</p>
+        <p class="callout">An RT Plan carries the patient's name and ID. Export it anonymised from your TPS, or use a phantom or test plan, before you upload it here.</p>
 
         <div class="card">
           <label class="dropzone" id="plan-drop">
@@ -286,7 +326,7 @@
   </div>
 
   <footer class="foot">
-    chromadose web · research use only · uploads are processed on the server and deleted afterwards
+    chromadose web · research use only · no patient-identifiable data · uploads are processed on the server and deleted afterwards
   </footer>
 
   <script src="app.js" defer></script>

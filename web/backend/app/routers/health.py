@@ -6,7 +6,8 @@ from typing import Any
 
 from fastapi import APIRouter
 
-from app.services import CLI_METHODS
+from app.limits import max_upload_bytes
+from app.services import CLI_METHODS, METHODS
 
 router = APIRouter(prefix="/api", tags=["meta"])
 
@@ -20,4 +21,7 @@ def health() -> dict[str, Any]:
         "status": "ok",
         "chromadose_version": __version__,
         "methods": list(CLI_METHODS),
+        # Label, description and validation status of each method, for the UI.
+        "method_info": [{"name": name, **info} for name, info in METHODS.items()],
+        "max_upload_mb": max_upload_bytes() / 1_000_000,
     }
