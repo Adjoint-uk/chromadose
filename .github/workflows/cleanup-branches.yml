@@ -1,0 +1,98 @@
+name: Clean up merged agent branches
+
+# Deletes temporary agent branches (claude/*) once their work is on main.
+# "Automatically delete head branches" covers branches merged through a PR;
+# this catches the rest: squash-merged branches whose SHAs were rewritten,
+# and branches pushed and landed without a PR.
+#
+# A branch is deleted only when all of these hold:
+#   - it has no open pull request
+#   - its last commit is at least MIN_AGE_DAYS old
+#   - its work is on main: the tip is an ancestor of main, OR a merged PR has
+#     this exact tip as its head, OR every commit on it is patch-equivalent
+#     to a commit on main (git cherry)
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      branches:
+        description: "Space-separated branch names to check instead of claude/* (same merged checks apply)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Only report, delete nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: cleanup-branches
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      MIN_AGE_DAYS: "2"
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      BRANCHES: ${{ inputs.branches }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Delete merged agent branches
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin '+refs/heads/*:refs/remotes/origin/*'
+          main=origin/${{ github.event.repository.default_branch }}
+          now=$(date +%s)
+
+          if [ -n "${BRANCHES}" ]; then
+            candidates="${BRANCHES}"
+          else
+            candidates=$(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/claude/')
+          fi
+
+          for b in $candidates; do
+            ref="origin/$b"
+            if ! git rev-parse --verify --quiet "$ref" >/dev/null; then
+              echo "skip $b: no such branch"; continue
+            fi
+            case "$b" in main|master|gh-pages|"${{ github.event.repository.default_branch }}")
+              echo "skip $b: protected name"; continue;;
+            esac
+            tip=$(git rev-parse "$ref")
+
+            open=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$b" --jq 'length')
+            if [ "$open" != "0" ]; then echo "skip $b: open PR"; continue; fi
+
+            age_days=$(( (now - $(git log -1 --format=%ct "$ref")) / 86400 ))
+            if [ "$age_days" -lt "$MIN_AGE_DAYS" ]; then echo "skip $b: last commit ${age_days}d ago"; continue; fi
+
+            why=""
+            if git merge-base --is-ancestor "$ref" "$main"; then
+              why="ancestor of main"
+            elif [ "$(gh api "repos/$REPO/pulls?state=closed&head=${REPO%%/*}:$b" \
+                      --jq "[.[] | select(.merged_at != null and .head.sha == \"$tip\")] | length")" != "0" ]; then
+              why="merged PR with this head"
+            elif [ -z "$(git cherry "$main" "$ref" | grep '^+' || true)" ]; then
+              why="all commits already on main"
+            fi
+
+            if [ -z "$why" ]; then echo "keep $b: has work not on main"; continue; fi
+
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "would delete $b ($why) at $tip"
+            else
+              git push --quiet origin --delete "$b"
+              echo "deleted $b ($why), was $tip"
+            fi
+          done
