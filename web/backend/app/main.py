@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.limits import UploadLimitMiddleware
 from app.routers import dicom_io, dosimetry, health
+from app.security_headers import SecurityHeadersMiddleware
 
 # web/backend/app/main.py -> web/frontend. Override with CHROMADOSE_FRONTEND_DIR
 # (the Docker image does, because the package is installed into site-packages).
@@ -48,6 +49,10 @@ def create_app() -> FastAPI:
     # Cap request bodies (CHROMADOSE_MAX_UPLOAD_MB). Added last so it runs
     # first, before anything reads the body.
     app.add_middleware(UploadLimitMiddleware)
+
+    # Security headers (CSP etc.) on every response. Added last so it is the
+    # outermost layer and also covers 413s and other middleware responses.
+    app.add_middleware(SecurityHeadersMiddleware)
 
     app.include_router(health.router)
     app.include_router(dosimetry.router)
