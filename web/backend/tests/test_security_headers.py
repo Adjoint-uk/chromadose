@@ -64,3 +64,23 @@ def test_frontend_has_no_inline_code() -> None:
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)
     assert "<style" not in html
     assert not re.search(r"\sstyle=|\son[a-z]+=", html)
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc"])
+def test_docs_get_relaxed_csp(client, path) -> None:  # type: ignore[no-untyped-def]
+    resp = client.get(path)
+    assert resp.status_code == 200
+    csp = resp.headers["content-security-policy"]
+    assert "https://cdn.jsdelivr.net" in csp
+    assert "'unsafe-inline'" in csp
+    assert "img-src 'self' data: blob: https://fastapi.tiangolo.com" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert resp.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize("path", ["/", "/api/health", "/openapi.json"])
+def test_other_paths_keep_strict_csp(client, path) -> None:  # type: ignore[no-untyped-def]
+    csp = client.get(path).headers["content-security-policy"]
+    assert "jsdelivr" not in csp
+    assert "'unsafe-inline'" not in csp
+    _assert_headers(client.get(path))

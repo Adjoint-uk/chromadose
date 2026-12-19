@@ -52,7 +52,12 @@ def create_app() -> FastAPI:
 
     # Security headers (CSP etc.) on every response. Added last so it is the
     # outermost layer and also covers 413s and other middleware responses.
-    app.add_middleware(SecurityHeadersMiddleware)
+    docs_paths = [
+        p
+        for p in (app.docs_url, app.redoc_url, app.swagger_ui_oauth2_redirect_url)
+        if p is not None
+    ]
+    app.add_middleware(SecurityHeadersMiddleware, docs_paths=docs_paths)
 
     app.include_router(health.router)
     app.include_router(dosimetry.router)
