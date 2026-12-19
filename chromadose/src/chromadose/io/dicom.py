@@ -358,9 +358,9 @@ def resample_to_film(
 ) -> NDArray[np.floating]:
     """Resample an RT Dose slice to match a film's pixel grid.
 
+    This discards origin_mm and assumes the grids are centered on each other.
     Uses bilinear interpolation to resample the TPS dose grid onto the
-    film measurement grid. Assumes the dose and film are already aligned
-    (centered on each other).
+    film measurement grid.
 
     Parameters:
         rt_dose: The RT Dose object.
@@ -371,7 +371,17 @@ def resample_to_film(
     Returns:
         2D dose array resampled to the film grid, shape (H, W).
     """
+    import warnings
+
     from scipy.interpolate import RegularGridInterpolator
+
+    if any(rt_dose.origin_mm[:2]):
+        warnings.warn(
+            "Discarding in-plane origin_mm. Dose and film grids are assumed "
+            "centered on each other. Verify alignment before comparing doses.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     dose_2d = rt_dose.slice_2d(slice_index)
     dH, dW = dose_2d.shape
