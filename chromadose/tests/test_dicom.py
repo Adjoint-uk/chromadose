@@ -177,3 +177,40 @@ class TestSaveDicomDose:
         assert float(ds.BeamLimitingDeviceAngle) == 45.0
         assert float(ds.PatientSupportAngle) == 15.0
         assert str(ds.BeamName) == "LLAT"
+
+
+@requires_pydicom
+class TestReferencedRTPlan:
+    def test_sequence_written(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "ref.dcm"
+        save_dicom_dose(np.ones((4, 4)), out, referenced_plan_sop_instance_uid="1.2.3.4")
+        ds = pydicom.dcmread(str(out))
+        item = ds.ReferencedRTPlanSequence[0]
+        assert item.ReferencedSOPInstanceUID == "1.2.3.4"
+        assert item.ReferencedSOPClassUID == "1.2.840.10008.5.1.4.1.1.481.5"
+
+    def test_no_warning_when_given(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            save_dicom_dose(
+                np.ones((4, 4)), tmp_path / "a.dcm", referenced_plan_sop_instance_uid="1.2.3"
+            )
+
+    def test_warns_when_required_and_missing(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "warn.dcm"
+        with pytest.warns(UserWarning, match="ReferencedRTPlanSequence"):
+            save_dicom_dose(np.ones((4, 4)), out)
+        assert "ReferencedRTPlanSequence" not in pydicom.dcmread(str(out))
+
+    def test_no_warning_for_non_requiring_type(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            save_dicom_dose(np.ones((4, 4)), tmp_path / "b.dcm", dose_summation_type="IMAGE")
