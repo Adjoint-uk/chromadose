@@ -20,7 +20,7 @@ from __future__ import annotations
 import argparse
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -28,14 +28,15 @@ from numpy.typing import NDArray
 from chromadose import __version__
 
 if TYPE_CHECKING:
-    from chromadose.core.types import BeamGeometry, FilmScan
+    from chromadose.core.types import BeamGeometry, CalibrationResult, FilmScan
     from chromadose.io.dicom import RTDose
 
-# Methods wired into the simple file-based CLI. Multigaussian and ANN require
-# dedicated calibration objects (MultigaussianCalibration / ANNCalibration)
-# rather than the rational-function fit stored in a calibration JSON, so they
-# are only available through the Python API, not the CLI.
+# Methods that use the rational-function fit stored in a calibration JSON.
+# batch-qa supports only these.
 _CLI_METHODS = ["micke", "mayer", "weighted", "smoothed"]
+# Methods with their own calibration file (its "type" field names the method);
+# only `solve` supports these.
+_CAL_FILE_METHODS = ["multigaussian", "ann"]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -61,8 +62,13 @@ def main(argv: list[str] | None = None) -> int:
     # --- solve ---
     solve_parser = subparsers.add_parser("solve", help="Convert scanned film to dose")
     solve_parser.add_argument("--film", required=True, help="Treatment film TIFF file")
-    solve_parser.add_argument("--cal", required=True, help="Calibration JSON file")
-    solve_parser.add_argument("--method", default="micke", choices=_CLI_METHODS,
+    solve_parser.add_argument(
+        "--cal", required=True,
+        help="Calibration JSON file (for --method multigaussian or ann, the "
+             "method's own calibration file)",
+    )
+    solve_parser.add_argument("--method", default="micke",
+                              choices=[*_CLI_METHODS, *_CAL_FILE_METHODS],
                               help="Dose solving method")
     solve_parser.add_argument("-o", "--output", default="dose.npy", help="Output dose file (.npy)")
     solve_parser.add_argument("--plot", action="store_true", help="Show dose map plot")
@@ -232,14 +238,24 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     """Run the solve command."""
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
-    from chromadose.methods import get_solver
+    from chromadose.methods import get_solver, make_solver
 
-    cal = Calibration.load(args.cal)
-    film = _apply_lateral(load_tiff(args.film), args)
-
-    solver_cls = get_solver(args.method)
-    solver = solver_cls()
-    result = solver.solve(film, cal.result)
+    if args.method in _CAL_FILE_METHODS:
+        method_cal = _load_method_calibration(args.cal, args.method)
+        if method_cal is None:
+            return 2
+        film = _apply_lateral(load_tiff(args.film), args)
+        solver = make_solver(args.method, method_cal)
+        try:
+            result = solver.solve(film, _support_calibration(method_cal))
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+    else:
+        cal = Calibration.load(args.cal)
+        film = _apply_lateral(load_tiff(args.film), args)
+        solver = get_solver(args.method)()
+        result = solver.solve(film, cal.result)
 
     np.save(args.output, result.dose)
     print(f"Dose map saved to {args.output}")
@@ -257,6 +273,66 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         plt.show()
 
     return 0
+
+
+def _load_method_calibration(path: str, method: str) -> Any:
+    """Load a Multigaussian or ANN calibration, checking its type against method.
+
+    Returns None after printing an error to stderr if the file is unreadable
+    or its ``type`` does not match ``method``.
+    """
+    import json
+
+    try:
+        with open(path) as f:
+            data = json.load(f)
+        file_type = data.get("type") if isinstance(data, dict) else None
+        if file_type != method:
+            found = f"'{file_type}'" if file_type else "no type (a rational-function calibration?)"
+            print(
+                f"Error: --method {method} needs a {method} calibration file, but "
+                f"'{path}' has {found}.",
+                file=sys.stderr,
+            )
+            return None
+        if method == "ann":
+            from chromadose.methods.ann import ANNCalibration
+
+            return ANNCalibration.from_dict(data)
+        from chromadose.methods.multigaussian import MultigaussianCalibration
+
+        return MultigaussianCalibration.from_dict(data)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"Error loading calibration '{path}': {exc}", file=sys.stderr)
+        return None
+
+
+def _support_calibration(method_cal: Any) -> CalibrationResult:
+    """Rational-function calibration the Multigaussian and ANN solvers also take.
+
+    They use it for the calibrated dose range and the per-channel comparison
+    doses, which the CLI does not output. A Multigaussian file holds the
+    calibration means, so a real fit is made from those. An ANN file holds only
+    network weights, so a placeholder spanning 0 to its largest training dose
+    is used: the dose range is right, the per-channel doses are not meaningful.
+    """
+    from chromadose.calibration import Calibration
+    from chromadose.core.types import CalibrationData, CalibrationResult, FitParams
+
+    if hasattr(method_cal, "means"):
+        means = np.asarray(method_cal.means)[:, -3:]
+        return Calibration.from_arrays(
+            doses=method_cal.doses,
+            red_pixels=means[:, 0],
+            green_pixels=means[:, 1],
+            blue_pixels=means[:, 2],
+        ).result
+    placeholder = FitParams(r=0.0, s=1.0, t=1.0)
+    data = CalibrationData(
+        doses=np.array([0.0, float(method_cal._dose_scale)]),
+        pixel_values=np.zeros((2, 3)),
+    )
+    return CalibrationResult(red=placeholder, green=placeholder, blue=placeholder, cal_data=data)
 
 
 def _add_lateral_args(parser: argparse.ArgumentParser) -> None:

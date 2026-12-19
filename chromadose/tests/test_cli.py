@@ -440,3 +440,83 @@ class TestLateralCLI:
         with pytest.raises(SystemExit):
             main(["lateral-fit"])
         assert main(["lateral-fit", "--strips", str(p), "-o", str(tmp_path / "l.json")]) == 1
+
+
+class TestSolveMethodCalibrations:
+    """`solve --method multigaussian|ann` with their own calibration files."""
+
+    _DOSES = np.array([0.0, 0.5, 1.0, 2.0, 4.0, 7.0, 9.0])
+
+    def _film(self, tmp_path: Path) -> tuple[Path, np.ndarray]:
+        grid = np.tile(np.array([0.5, 1.0, 2.0, 4.0, 7.0]), (4, 1))
+        film = tmp_path / "film.tif"
+        _write_synthetic_film(film, grid)
+        return film, grid
+
+    def _mg_cal(self, path: Path) -> None:
+        from chromadose.methods.multigaussian import MultigaussianCalibration
+
+        rng = np.random.default_rng(0)
+        means = np.stack(
+            [p.pixel(self._DOSES) for p in (_RED, _GREEN, _BLUE)], axis=-1
+        )
+        samples = means[:, None, :] + rng.normal(0, 0.002, (len(self._DOSES), 200, 3))
+        MultigaussianCalibration(self._DOSES, samples).save(path)
+
+    def _ann_cal(self, path: Path) -> None:
+        from chromadose.methods.ann import ANNCalibration
+
+        rng = np.random.default_rng(0)
+        doses = np.repeat(np.linspace(0, 9, 19), 20)
+        px = np.stack([p.pixel(doses) for p in (_RED, _GREEN, _BLUE)], axis=-1)
+        px = px + rng.normal(0, 0.002, px.shape)
+        ANNCalibration(n_hidden=16, n_ensemble=2, max_iter=300).fit(px, doses).save(path)
+
+    def test_multigaussian_end_to_end(self, tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+        film, grid = self._film(tmp_path)
+        cal = tmp_path / "mg.json"
+        self._mg_cal(cal)
+        out = tmp_path / "dose.npy"
+        rc = main(["solve", "--film", str(film), "--cal", str(cal),
+                   "--method", "multigaussian", "-o", str(out)])
+        assert rc == 0
+        assert "Method: multigaussian" in capsys.readouterr().out
+        np.testing.assert_allclose(np.load(out), grid, atol=0.15)
+
+    def test_ann_end_to_end(self, tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+        film, grid = self._film(tmp_path)
+        cal = tmp_path / "ann.json"
+        self._ann_cal(cal)
+        out = tmp_path / "dose.npy"
+        rc = main(["solve", "--film", str(film), "--cal", str(cal),
+                   "--method", "ann", "-o", str(out)])
+        assert rc == 0
+        assert "Method: ann" in capsys.readouterr().out
+        np.testing.assert_allclose(np.load(out), grid, atol=0.5)
+
+    @pytest.mark.parametrize(
+        ("method", "make", "other"),
+        [("multigaussian", "_ann_cal", "ann"), ("ann", "_mg_cal", "multigaussian")],
+    )
+    def test_type_mismatch_exits_2(  # type: ignore[no-untyped-def]
+        self, tmp_path: Path, capsys, method: str, make: str, other: str
+    ) -> None:
+        film, _ = self._film(tmp_path)
+        cal = tmp_path / "cal.json"
+        getattr(self, make)(cal)
+        rc = main(["solve", "--film", str(film), "--cal", str(cal),
+                   "--method", method, "-o", str(tmp_path / "d.npy")])
+        assert rc == 2
+        err = capsys.readouterr().err
+        assert f"--method {method}" in err and f"'{other}'" in err
+
+    def test_rational_calibration_rejected_for_new_methods(  # type: ignore[no-untyped-def]
+        self, tmp_path: Path, capsys
+    ) -> None:
+        film, _ = self._film(tmp_path)
+        cal = tmp_path / "cal.json"
+        _write_calibration(cal)
+        rc = main(["solve", "--film", str(film), "--cal", str(cal),
+                   "--method", "ann", "-o", str(tmp_path / "d.npy")])
+        assert rc == 2
+        assert "rational-function" in capsys.readouterr().err
