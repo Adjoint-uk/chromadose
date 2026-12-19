@@ -1,6 +1,9 @@
 """Tests for the ANN (neural network) dose solver."""
 
+import json
+
 import numpy as np
+import pytest
 
 from chromadose.core.types import CalibrationResult, FilmScan
 from chromadose.methods.ann import ANNCalibration, ANNSolver, ANNWeights, _forward
@@ -115,3 +118,57 @@ class TestANNSolver:
         assert result.dose.shape == (4, 4)
         assert result.uncertainty.shape == (4, 4)
         assert "n_ensemble" in result.metadata
+
+
+class TestANNPersistence:
+    def _trained(self) -> ANNCalibration:
+        pixels, doses = _make_training_data(n_per_dose=10)
+        return ANNCalibration(n_hidden=8, n_ensemble=2, max_iter=20).fit(pixels, doses)
+
+    def test_round_trip_dose_maps(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        from chromadose.calibration import Calibration
+
+        ann = self._trained()
+        path = tmp_path / "ann.json"
+        ann.save(path)
+        loaded = ANNCalibration.load(path)
+        assert loaded.n_hidden == ann.n_hidden
+        assert len(loaded.ensemble) == len(ann.ensemble)
+
+        cal = Calibration.from_arrays(
+            doses=CALIBRATION_DOSES,
+            red_pixels=KNOWN_RED.pixel(CALIBRATION_DOSES),
+            green_pixels=KNOWN_GREEN.pixel(CALIBRATION_DOSES),
+            blue_pixels=KNOWN_BLUE.pixel(CALIBRATION_DOSES),
+        ).result
+        d = np.array([[0.5, 2.0, 4.0], [6.0, 8.0, 1.0]])
+        film = FilmScan(
+            red=KNOWN_RED.pixel(d), green=KNOWN_GREEN.pixel(d), blue=KNOWN_BLUE.pixel(d)
+        )
+        a = ANNSolver(ann).solve(film, cal)
+        b = ANNSolver(loaded).solve(film, cal)
+        np.testing.assert_allclose(b.dose, a.dose, rtol=1e-12)
+        np.testing.assert_allclose(b.uncertainty, a.uncertainty, rtol=1e-12)
+
+    def test_file_has_type_and_version(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        path = tmp_path / "ann.json"
+        self._trained().save(path)
+        data = json.loads(path.read_text())
+        assert data["type"] == "ann"
+        assert data["version"] == 1
+
+    def test_wrong_type_raises(self) -> None:
+        data = self._trained().to_dict()
+        data["type"] = "multigaussian"
+        with pytest.raises(ValueError, match="ANN"):
+            ANNCalibration.from_dict(data)
+
+    def test_unknown_version_raises(self) -> None:
+        data = self._trained().to_dict()
+        data["version"] = 99
+        with pytest.raises(ValueError, match="version"):
+            ANNCalibration.from_dict(data)
+
+    def test_unfitted_save_raises(self) -> None:
+        with pytest.raises(ValueError, match="not been fitted"):
+            ANNCalibration().to_dict()
