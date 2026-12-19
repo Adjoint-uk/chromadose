@@ -18,6 +18,7 @@ Uses argparse (stdlib) to avoid extra dependencies.
 from __future__ import annotations
 
 import argparse
+import math
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -170,6 +171,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 0
+
+    if args.command in _CRITERIA_COMMANDS:
+        args.dose_crit, args.dta_crit = _parse_criteria(subparsers.choices[args.command], args.criteria)
 
     if args.command == "calibrate":
         return _cmd_calibrate(args)
@@ -330,6 +334,28 @@ def _pixel_size(args: argparse.Namespace) -> float:
     return _FALLBACK_PIXEL_SIZE_MM
 
 
+_CRITERIA_COMMANDS = ("gamma", "batch-qa", "export-sr")
+
+
+def _parse_criteria(parser: argparse.ArgumentParser, value: str) -> tuple[float, float]:
+    """Parse "D/DTA" (or "D/DTA/threshold") into (dose %, DTA mm).
+
+    The optional third field is checked but not used, as before; the dose
+    threshold is set with --threshold. Bad input is a usage error (exit 2).
+    """
+    usage = f"invalid --criteria {value!r}: expected D/DTA or D/DTA/threshold with positive numbers, e.g. 3/3"
+    parts = value.split("/")
+    if len(parts) not in (2, 3):
+        parser.error(usage)
+    try:
+        numbers = [float(p) for p in parts]
+    except ValueError:
+        parser.error(usage)
+    if not all(math.isfinite(n) and n > 0 for n in numbers):
+        parser.error(usage)
+    return numbers[0], numbers[1]
+
+
 def _cmd_gamma(args: argparse.Namespace) -> int:
     """Run the gamma command."""
     from chromadose.analysis.gamma import gamma_2d
@@ -337,15 +363,10 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
     measured = np.load(args.measured)
     reference = np.load(args.reference)
 
-    # Parse criteria string "3/3" -> dose=3%, dta=3mm
-    parts = args.criteria.split("/")
-    dose_crit = float(parts[0])
-    dta_crit = float(parts[1])
-
     result = gamma_2d(
         reference, measured,
-        dose_criteria=dose_crit,
-        distance_criteria_mm=dta_crit,
+        dose_criteria=args.dose_crit,
+        distance_criteria_mm=args.dta_crit,
         pixel_size_mm=_pixel_size(args),
         dose_threshold_pct=args.threshold,
     )
@@ -440,7 +461,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
     from chromadose.core.image import load_tiff
     from chromadose.methods import get_solver
 
-    dose_crit, dta_crit = (float(x) for x in args.criteria.split("/"))
+    dose_crit, dta_crit = args.dose_crit, args.dta_crit
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
@@ -573,11 +594,10 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
         from chromadose.analysis.gamma import gamma_2d
 
         reference = np.load(args.reference)
-        dose_crit, dta_crit = (float(x) for x in args.criteria.split("/"))
         gamma_result = gamma_2d(
             reference, measured,
-            dose_criteria=dose_crit,
-            distance_criteria_mm=dta_crit,
+            dose_criteria=args.dose_crit,
+            distance_criteria_mm=args.dta_crit,
             pixel_size_mm=_pixel_size(args),
             dose_threshold_pct=args.threshold,
         )
