@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.concurrency import ConcurrencyLimiter
 from app.limits import UploadLimitMiddleware
 from app.routers import dicom_io, dosimetry, health
 
@@ -34,6 +35,9 @@ def create_app() -> FastAPI:
         version="0.1.0",
         description="HTTP API over the chromadose radiochromic-film dosimetry library.",
     )
+
+    # Limit on concurrent CPU-heavy requests (see app/concurrency.py).
+    app.state.limiter = ConcurrencyLimiter()
 
     # CORS: comma-separated origins via CHROMADOSE_CORS_ORIGINS, default "*" for
     # local development. Set an explicit allow-list in production.

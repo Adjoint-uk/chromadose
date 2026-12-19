@@ -52,6 +52,12 @@ uv run pytest -q
 - `CHROMADOSE_CORS_ORIGINS` — comma-separated allowed origins (default `*` for
   local dev; set an explicit allow-list in production).
 
+- `CHROMADOSE_MAX_CONCURRENT` — how many calibrate / solve / gamma / report
+  requests run at once (default 2). The work runs in a thread so the event loop
+  stays free; `/api/health` is never limited.
+- `CHROMADOSE_QUEUE_TIMEOUT_S` — seconds a request waits for a free slot before
+  getting `503` with a `Retry-After` header (default 10).
+
 ## Docker
 
 ```bash
