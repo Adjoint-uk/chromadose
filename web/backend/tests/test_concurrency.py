@@ -75,3 +75,22 @@ def test_invalid_env_falls_back_to_defaults(monkeypatch) -> None:  # type: ignor
     limiter = ConcurrencyLimiter()
     assert limiter.max_concurrent == 2
     assert limiter.queue_timeout_s == 10.0
+
+
+def test_report_generation_holds_lock(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """generate_report (global pyplot state) must run under the report lock."""
+    import chromadose.io.report as report_mod
+
+    held: list[bool] = []
+
+    def fake_generate_report(out, *args, **kwargs):  # type: ignore[no-untyped-def]
+        held.append(services._REPORT_LOCK.locked())
+        out.write_bytes(b"%PDF-fake")
+
+    monkeypatch.setattr(report_mod, "generate_report", fake_generate_report)
+    pdf = services.build_report(
+        npy_bytes(np.ones((4, 4))), None, title="t", patient_id="p", plan_name="n"
+    )
+    assert pdf == b"%PDF-fake"
+    assert held == [True]
+    assert not services._REPORT_LOCK.locked()

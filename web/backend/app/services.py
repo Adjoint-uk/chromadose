@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import tempfile
+import threading
 import warnings
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
@@ -385,6 +386,13 @@ def export_sr(
         return out.read_bytes()
 
 
+# chromadose.io.report drives matplotlib through global pyplot state
+# (plt.subplots, plt.tight_layout() without a figure, plt.close). Requests run
+# in worker threads (see app/preview.py for the same hazard), so concurrent
+# reports could interleave on the "current figure". Serialise them.
+_REPORT_LOCK = threading.Lock()
+
+
 def build_report(
     measured: bytes,
     reference: bytes | None,
@@ -416,12 +424,14 @@ def build_report(
         )
 
     with _temp_file(b"", ".pdf") as out:
-        generate_report(
-            out, dose_map,
-            gamma_result=gamma_result,
-            reference_dose=ref,
-            title=title,
-            patient_id=patient_id,
-            plan_name=plan_name,
-        )
+        with _REPORT_LOCK:
+            generate_report(
+                out,
+                dose_map,
+                gamma_result=gamma_result,
+                reference_dose=ref,
+                title=title,
+                patient_id=patient_id,
+                plan_name=plan_name,
+            )
         return out.read_bytes()
