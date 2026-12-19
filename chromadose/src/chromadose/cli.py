@@ -248,7 +248,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         solver = make_solver(args.method, method_cal)
         try:
             result = solver.solve(film, _support_calibration(method_cal))
-        except ValueError as exc:
+        except (ValueError, RuntimeError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
     else:
