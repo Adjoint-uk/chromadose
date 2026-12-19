@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MultigaussianCalibration.to_dict`/`from_dict`/`save`/`load`: store a
   Multigaussian calibration as JSON (`type`, `version`, doses, pixel samples)
   and load it back with identical results.
+- `ANNCalibration.to_dict`/`from_dict`/`save`/`load`: store a trained ANN
+  calibration as JSON (`type`, `version`, architecture, normalisation and the
+  weights of every ensemble member, no pickle) and load it back with identical
+  predictions.
 
 ## [0.10.0] — 2026-12-11
 
