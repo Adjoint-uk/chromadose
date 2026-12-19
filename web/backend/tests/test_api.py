@@ -210,6 +210,86 @@ class TestDicom:
         assert resp.status_code == 200, resp.text
         assert resp.content[128:132] == b"DICM"
 
+    def _plan(self) -> bytes:
+        return rtplan_bytes([
+            {"number": 1, "name": "AP", "gantry": 0.0, "collimator": 0.0, "couch": 0.0},
+            {"number": 2, "name": "LLAT", "gantry": 90.0, "collimator": 45.0, "couch": 10.0},
+        ])
+
+    def _post_dose(self, client, **extra):  # type: ignore[no-untyped-def]
+        files = {"dose": ("dose.npy", npy_bytes(np.linspace(0, 5, 400).reshape(20, 20)), "x")}
+        data = {"pixel_size_mm": "0.353", "patient_name": "A", "patient_id": "1", "plan_label": "p"}
+        data.update(extra.pop("data", {}))
+        files.update(extra.pop("files", {}))
+        return client.post("/api/export/rtdose", data=data, files=files)
+
+    def _post_sr(self, client, **extra):  # type: ignore[no-untyped-def]
+        files = {"measured": ("m.npy", npy_bytes(np.ones((20, 20)) * 2.0), "x")}
+        data = {"pixel_size_mm": "0.353"}
+        data.update(extra.pop("data", {}))
+        files.update(extra.pop("files", {}))
+        return client.post("/api/export/sr", data=data, files=files)
+
+    def test_export_rtdose_with_plan_stamps_beam(self, client) -> None:  # type: ignore[no-untyped-def]
+        import io
+
+        import pydicom
+
+        resp = self._post_dose(
+            client, data={"beam": "LLAT"}, files={"plan": ("p.dcm", self._plan(), "application/dicom")}
+        )
+        assert resp.status_code == 200, resp.text
+        ds = pydicom.dcmread(io.BytesIO(resp.content))
+        assert float(ds.GantryAngle) == 90.0
+        assert float(ds.BeamLimitingDeviceAngle) == 45.0
+        assert float(ds.PatientSupportAngle) == 10.0
+        # By beam number too.
+        resp = self._post_dose(
+            client, data={"beam": "2"}, files={"plan": ("p.dcm", self._plan(), "application/dicom")}
+        )
+        assert float(pydicom.dcmread(io.BytesIO(resp.content)).GantryAngle) == 90.0
+
+    def test_export_sr_with_plan_stamps_beam(self, client) -> None:  # type: ignore[no-untyped-def]
+        import io
+
+        import pydicom
+
+        resp = self._post_sr(
+            client, data={"beam": "LLAT"}, files={"plan": ("p.dcm", self._plan(), "application/dicom")}
+        )
+        assert resp.status_code == 200, resp.text
+        ds = pydicom.dcmread(io.BytesIO(resp.content))
+
+        def values(items):  # type: ignore[no-untyped-def]
+            for it in items:
+                if hasattr(it, "MeasuredValueSequence"):
+                    yield float(it.MeasuredValueSequence[0].NumericValue)
+                yield from values(getattr(it, "ContentSequence", []))
+
+        vals = list(values(ds.ContentSequence))
+        assert {90.0, 45.0, 10.0} <= set(vals)
+
+    def test_export_without_plan_unchanged(self, client) -> None:  # type: ignore[no-untyped-def]
+        import io
+
+        import pydicom
+
+        # No plan: no geometry attributes in the dose file; a stray beam is ignored.
+        resp = self._post_dose(client, data={"beam": "LLAT"})
+        assert resp.status_code == 200
+        ds = pydicom.dcmread(io.BytesIO(resp.content))
+        assert "GantryAngle" not in ds
+        assert "BeamName" not in ds
+
+    def test_export_unknown_beam_422(self, client) -> None:  # type: ignore[no-untyped-def]
+        plan = {"plan": ("p.dcm", self._plan(), "application/dicom")}
+        for resp in (
+            self._post_dose(client, data={"beam": "NOPE"}, files=plan),
+            self._post_sr(client, data={"beam": "NOPE"}, files=plan),
+        ):
+            assert resp.status_code == 422
+            assert "AP" in resp.json()["detail"] and "LLAT" in resp.json()["detail"]
+
 
 class TestReport:
     def test_report_pdf(self, client) -> None:  # type: ignore[no-untyped-def]
