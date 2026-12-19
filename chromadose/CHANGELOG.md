@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Warn when film resampling discards the in-plane dose origin.
+
 ## [0.10.0] — 2026-12-11
 
 ### Added
