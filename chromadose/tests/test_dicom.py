@@ -177,3 +177,22 @@ class TestSaveDicomDose:
         assert float(ds.BeamLimitingDeviceAngle) == 45.0
         assert float(ds.PatientSupportAngle) == 15.0
         assert str(ds.BeamName) == "LLAT"
+
+
+@pytest.mark.parametrize("origin", [(1., 0., 0.), (0., -2., 0.)])
+def test_discarded_origin(origin):
+    import warnings
+
+    grid = np.arange(12.).reshape(1, 3, 4)
+
+    def sample(xyz):
+        rt = RTDose(dose=grid, pixel_spacing_mm=(1., 1.), origin_mm=xyz)
+        return resample_to_film(rt, (3, 4), 1.)
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        expected = sample((0., 0., 0.))
+        np.testing.assert_array_equal(sample((0., 0., 3.)), expected)
+    with pytest.warns(UserWarning, match="origin_mm"):
+        np.testing.assert_array_equal(sample(origin), expected)
+    np.testing.assert_array_equal(expected, grid[0])
