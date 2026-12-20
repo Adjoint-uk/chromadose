@@ -39,6 +39,21 @@ class RegistrationResult:
     cost: float
 
 
+def _check_image(name: str, image: NDArray[np.floating]) -> None:
+    if image.ndim != 2:
+        raise ValueError(f"{name} must be a 2-D array, got shape {image.shape}")
+
+
+def _check_pixel_size(pixel_size_mm: float) -> None:
+    if not np.isfinite(pixel_size_mm) or pixel_size_mm <= 0:
+        raise ValueError(f"pixel_size_mm must be finite and > 0, got {pixel_size_mm}")
+
+
+def _check_limit(name: str, value: float) -> None:
+    if not np.isfinite(value) or value < 0:
+        raise ValueError(f"{name} must be finite and >= 0, got {value}")
+
+
 def apply_rigid_transform(
     image: NDArray[np.floating],
     dx_px: float,
@@ -59,6 +74,7 @@ def apply_rigid_transform(
     Returns:
         Transformed image, same shape, with zeros at out-of-bounds regions.
     """
+    _check_image("image", image)
     H, W = image.shape
     cy, cx = H / 2.0, W / 2.0
 
@@ -102,10 +118,19 @@ def register_auto(
     Returns:
         RegistrationResult with optimal transformation and registered image.
     """
+    _check_image("reference", reference)
+    _check_image("evaluated", evaluated)
     if reference.shape != evaluated.shape:
         raise ValueError(
             f"Shape mismatch: reference {reference.shape} vs evaluated {evaluated.shape}"
         )
+    if not np.all(np.isfinite(reference)) or not np.all(np.isfinite(evaluated)):
+        raise ValueError("reference and evaluated must contain only finite values")
+    _check_pixel_size(pixel_size_mm)
+    _check_limit("max_shift_mm", max_shift_mm)
+    _check_limit("max_angle_deg", max_angle_deg)
+    if not np.isfinite(dose_threshold_pct) or not 0 <= dose_threshold_pct <= 100:
+        raise ValueError(f"dose_threshold_pct must be in [0, 100], got {dose_threshold_pct}")
 
     max_shift_px = max_shift_mm / pixel_size_mm
     thresh = dose_threshold_pct / 100.0 * np.max(reference)
@@ -160,6 +185,7 @@ def register_manual(
     Returns:
         RegistrationResult with the transformed image.
     """
+    _check_pixel_size(pixel_size_mm)
     dx_px = dx_mm / pixel_size_mm
     dy_px = dy_mm / pixel_size_mm
     registered = apply_rigid_transform(evaluated, dx_px, dy_px, angle_deg)

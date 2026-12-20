@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- `register_auto`, `register_manual` and `apply_rigid_transform` validate their inputs and raise `ValueError` naming the argument: `pixel_size_mm` must be finite and > 0, `max_shift_mm` and `max_angle_deg` finite and >= 0, `dose_threshold_pct` in [0, 100], images 2-D, and `register_auto` doses finite. Before, a zero pixel size gave `ZeroDivisionError` and negative limits an obscure scipy error (#99).
+
 ### Added
 - `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
   coordinates: the dose axes come from the RT Dose `ImagePositionPatient`
