@@ -36,15 +36,19 @@ def create_app() -> FastAPI:
         description="HTTP API over the chromadose radiochromic-film dosimetry library.",
     )
 
-    # CORS: comma-separated origins via CHROMADOSE_CORS_ORIGINS, default "*" for
-    # local development. Set an explicit allow-list in production.
-    origins = os.environ.get("CHROMADOSE_CORS_ORIGINS", "*").split(",")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[o.strip() for o in origins if o.strip()],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    # CORS: off by default (the backend serves the UI itself, so same-origin is
+    # enough). Set CHROMADOSE_CORS_ORIGINS to a comma-separated allow-list to
+    # let other origins call the API.
+    origins = [
+        o.strip() for o in os.environ.get("CHROMADOSE_CORS_ORIGINS", "").split(",") if o.strip()
+    ]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     # Cap request bodies (CHROMADOSE_MAX_UPLOAD_MB). Added last so it runs
     # first, before anything reads the body.
