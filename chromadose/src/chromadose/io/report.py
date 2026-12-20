@@ -110,8 +110,11 @@ def _page_dose_map(
     header_text = "  |  ".join(header_lines)
     fig.text(0.5, 0.94, header_text, ha="center", fontsize=8, color="gray")
 
-    # Measured dose map
-    vmax = float(np.nanmax(dose_map.dose))
+    # Measured dose map (an all-NaN map has no maximum or mean: show "n/a")
+    has_values = bool(np.any(np.isfinite(dose_map.dose)))
+    vmax = float(np.nanmax(dose_map.dose)) if has_values else 1.0
+    max_text = f"{vmax:.3f} Gy" if has_values else "n/a"
+    mean_text = f"{float(np.nanmean(dose_map.dose)):.3f} Gy" if has_values else "n/a"
     im = axes[0].imshow(dose_map.dose, cmap="jet", vmin=0, vmax=vmax)
     axes[0].set_title("Measured Dose (Gy)")
     plt.colorbar(im, ax=axes[0], fraction=0.046, pad=0.04)
@@ -124,8 +127,8 @@ def _page_dose_map(
 
     # Statistics box
     stats_text = (
-        f"Max dose: {float(np.nanmax(dose_map.dose)):.3f} Gy\n"
-        f"Mean dose: {float(np.nanmean(dose_map.dose)):.3f} Gy\n"
+        f"Max dose: {max_text}\n"
+        f"Mean dose: {mean_text}\n"
         f"Image size: {dose_map.shape[0]}x{dose_map.shape[1]} px"
     )
     if notes:
