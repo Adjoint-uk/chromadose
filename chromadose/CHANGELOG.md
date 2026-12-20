@@ -44,6 +44,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.
 
 ### Fixed
+- Web API: a non-DICOM RT Plan upload to the SR (or RT Dose) export endpoint now
+  returns 422 naming the RT Plan instead of 500; the check lives in `_select_geometry`.
 - `resample_to_film` warns (`UserWarning`) with the number of film pixels that fall
   outside the dose grid and are filled with 0 Gy, and raises `ValueError` for a
   non-positive or non-finite `film_pixel_size_mm`, a non-positive `film_shape`

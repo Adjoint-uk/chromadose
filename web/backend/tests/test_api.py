@@ -290,6 +290,12 @@ class TestDicom:
             assert resp.status_code == 422
             assert "AP" in resp.json()["detail"] and "LLAT" in resp.json()["detail"]
 
+    def test_export_garbage_plan_422(self, client) -> None:  # type: ignore[no-untyped-def]
+        plan = {"plan": ("p.dcm", b"not a dicom file" * 20, "application/dicom")}
+        for resp in (self._post_dose(client, files=plan), self._post_sr(client, files=plan)):
+            assert resp.status_code == 422
+            assert "RT Plan" in resp.json()["detail"]
+
 
 class TestReport:
     def test_report_pdf(self, client) -> None:  # type: ignore[no-untyped-def]
