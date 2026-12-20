@@ -180,6 +180,63 @@ class TestSaveDicomDose:
 
 
 @requires_pydicom
+class TestLoadDicomDoseChecks:
+    def _saved(self, tmp_path):  # type: ignore[no-untyped-def]
+        out = tmp_path / "dose.dcm"
+        save_dicom_dose(np.ones((4, 4)) * 2.0, out, dose_summation_type="IMAGE")
+        return out
+
+    def test_roundtrip_no_warnings(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import warnings
+
+        out = self._saved(tmp_path)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            rt = load_dicom_dose(out)
+        np.testing.assert_allclose(rt.slice_2d(0), 2.0, atol=1e-5)
+
+    def test_relative_dose_units_rejected(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = self._saved(tmp_path)
+        ds = pydicom.dcmread(str(out))
+        ds.DoseUnits = "RELATIVE"
+        ds.save_as(str(out))
+        with pytest.raises(ValueError, match="RELATIVE"):
+            load_dicom_dose(out)
+
+    @pytest.mark.parametrize("units", ["GY", " gy "])
+    def test_gy_dose_units_accepted(self, tmp_path, units) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = self._saved(tmp_path)
+        ds = pydicom.dcmread(str(out))
+        ds.DoseUnits = units
+        ds.save_as(str(out))
+        np.testing.assert_allclose(load_dicom_dose(out).slice_2d(0), 2.0, atol=1e-5)
+
+    def test_missing_dose_units_accepted(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = self._saved(tmp_path)
+        ds = pydicom.dcmread(str(out))
+        del ds.DoseUnits
+        ds.save_as(str(out))
+        np.testing.assert_allclose(load_dicom_dose(out).slice_2d(0), 2.0, atol=1e-5)
+
+    def test_missing_pixel_spacing_warns(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = self._saved(tmp_path)
+        ds = pydicom.dcmread(str(out))
+        del ds.PixelSpacing
+        ds.save_as(str(out))
+        with pytest.warns(UserWarning, match="1.0 mm"):
+            rt = load_dicom_dose(out)
+        assert rt.pixel_spacing_mm == (1.0, 1.0)
+
+
+@requires_pydicom
 class TestReferencedRTPlan:
     def test_sequence_written(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         import pydicom

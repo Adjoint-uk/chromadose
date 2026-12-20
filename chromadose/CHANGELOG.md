@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   predictions.
 
 ### Changed
+- `load_dicom_dose` raises `ValueError` when `DoseUnits` is present and not
+  `GY` (e.g. `RELATIVE`) instead of returning relative dose as Gy, and warns
+  when `PixelSpacing` is missing and 1.0 mm is assumed.
 - Warn when film resampling discards the in-plane dose origin.
 - Validate gamma inputs and preserve fractional criteria.
 - Reject out-of-bounds dose profiles.

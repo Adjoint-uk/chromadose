@@ -81,7 +81,12 @@ def load_dicom_dose(path: str | Path) -> RTDose:
 
     Raises:
         ImportError: If pydicom is not installed.
-        ValueError: If the file is not a valid RT Dose file.
+        ValueError: If the file is not a valid RT Dose file, or its
+            ``DoseUnits`` is present and is not ``GY`` (for example
+            ``RELATIVE``); only absolute dose in Gy is supported.
+
+    Warns:
+        UserWarning: If ``PixelSpacing`` is missing; 1.0 mm is assumed.
     """
     try:
         import pydicom
@@ -98,6 +103,15 @@ def load_dicom_dose(path: str | Path) -> RTDose:
     if not hasattr(ds, "DoseGridScaling"):
         raise ValueError(f"File does not appear to be an RT Dose file: {path}")
 
+    # DoseUnits is GY or RELATIVE (PS3.3 C.8.8.3). Relative dose cannot be
+    # treated as absolute Gy, so refuse it rather than return a wrong dose.
+    dose_units = _dicom_value(ds, "DoseUnits")
+    if dose_units is not None and str(dose_units).strip().upper() != "GY":
+        raise ValueError(
+            f"Unsupported DoseUnits {str(dose_units).strip()!r} in {path}: "
+            "only absolute dose in Gy (DoseUnits GY) is supported."
+        )
+
     # Extract dose array and scale to Gy
     dose_grid_scaling = float(ds.DoseGridScaling)
     pixel_data = ds.pixel_array.astype(np.float64)
@@ -112,6 +126,12 @@ def load_dicom_dose(path: str | Path) -> RTDose:
         row_spacing = float(ds.PixelSpacing[0])
         col_spacing = float(ds.PixelSpacing[1])
     else:
+        warnings.warn(
+            f"PixelSpacing is missing from {path}; assuming 1.0 mm. "
+            "Dose geometry may be wrong.",
+            UserWarning,
+            stacklevel=2,
+        )
         row_spacing = 1.0
         col_spacing = 1.0
 
