@@ -96,6 +96,32 @@ class TestCLI:
             assert result == 0
             assert Path(out_path).exists()
 
+    @pytest.mark.parametrize("criteria", ["3", "a/b", "-1/2", "3/0", "3/2/1/0", "nan/3", ""])
+    def test_gamma_rejects_bad_criteria(self, criteria: str, capsys) -> None:  # type: ignore[no-untyped-def]
+        """Bad --criteria values are a usage error (exit 2), not a traceback."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ref_path = str(Path(tmpdir) / "ref.npy")
+            meas_path = str(Path(tmpdir) / "meas.npy")
+            np.save(ref_path, np.ones((20, 20)) * 2.0)
+            np.save(meas_path, np.ones((20, 20)) * 2.0)
+
+            with pytest.raises(SystemExit) as exc:
+                main(["gamma", "--measured", meas_path, "--reference", ref_path, f"--criteria={criteria}"])
+            assert exc.value.code == 2
+            assert "invalid --criteria" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("criteria", ["3/3", "2/2/10"])
+    def test_gamma_accepts_valid_criteria(self, criteria: str) -> None:
+        """D/DTA and D/DTA/threshold both run; the third field is ignored as before."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            ref_path = str(Path(tmpdir) / "ref.npy")
+            meas_path = str(Path(tmpdir) / "meas.npy")
+            np.save(ref_path, np.ones((20, 20)) * 2.0)
+            np.save(meas_path, np.ones((20, 20)) * 2.02)
+
+            result = main(["gamma", "--measured", meas_path, "--reference", ref_path, "--criteria", criteria])
+            assert result == 0
+
     def test_batch_qa_without_reference(self) -> None:
         """batch-qa should solve every film and write per-film dose + summary."""
         with tempfile.TemporaryDirectory() as tmpdir:
