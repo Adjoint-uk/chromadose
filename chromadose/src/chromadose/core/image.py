@@ -92,8 +92,19 @@ def _array_to_film_scan(data: NDArray, dpi: float | None) -> FilmScan:  # type: 
         )
 
     if data.ndim == 3:
+        if data.shape[2] == 1:
+            # (H, W, 1): a single channel, same as a 2-D grayscale scan
+            normalized = _normalize(data[:, :, 0])
+            return FilmScan(
+                red=normalized, green=normalized, blue=normalized, dpi=dpi, dpi_assumed=assumed
+            )
+        if data.shape[2] == 2:
+            raise ValueError(
+                f"Unsupported TIFF shape {data.shape}: 2 channels. "
+                "An RGB or grayscale scan is needed."
+            )
         if data.shape[2] <= 4:
-            # (H, W, C) layout — standard
+            # (H, W, C) layout — standard (alpha, if any, is ignored)
             red = _normalize(data[:, :, 0])
             green = _normalize(data[:, :, 1])
             blue = _normalize(data[:, :, 2])
