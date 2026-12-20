@@ -103,3 +103,24 @@ class TestChannelCount:
         assert np.allclose(scan.red, 1.0)
         assert np.allclose(scan.green, 0.0)
         assert np.allclose(scan.blue, 0.2)
+
+
+def test_float_rgb_scale_is_shared_across_channels():
+    """A float scan in 16-bit counts is scaled in every channel, even a dark one."""
+    from chromadose.core.image import _array_to_film_scan
+
+    data = np.zeros((4, 4, 3), dtype=np.float32)
+    data[..., 0] = 0.5  # red never exceeds 1.0 on its own
+    data[..., 1] = 30000.0
+    data[..., 2] = 60000.0
+    scan = _array_to_film_scan(data, 72.0)
+    np.testing.assert_allclose(scan.red, 0.5 / 65535.0, rtol=1e-6)
+    np.testing.assert_allclose(scan.green, 30000.0 / 65535.0, rtol=1e-6)
+
+
+def test_float_rgb_in_unit_range_is_unchanged():
+    from chromadose.core.image import _array_to_film_scan
+
+    data = np.full((3, 3, 3), 0.25, dtype=np.float32)
+    scan = _array_to_film_scan(data, 72.0)
+    np.testing.assert_allclose(scan.red, 0.25)
