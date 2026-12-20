@@ -177,3 +177,46 @@ class TestSaveDicomDose:
         assert float(ds.BeamLimitingDeviceAngle) == 45.0
         assert float(ds.PatientSupportAngle) == 15.0
         assert str(ds.BeamName) == "LLAT"
+
+
+@requires_pydicom
+class TestDicomDoseConformance:
+    """Attribute-level check of RT Dose IOD required (type 1/2) attributes.
+
+    dciodvfy (dicom3tools) is not installed in CI, so required attributes are
+    asserted directly instead.
+    """
+
+    def test_required_attributes_present(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "dose.dcm"
+        dose = np.ones((3, 4, 5))
+        save_dicom_dose(dose, out, patient_name="Test", patient_id="X1")
+        ds = pydicom.dcmread(out)
+
+        assert ds.SOPClassUID == "1.2.840.10008.5.1.4.1.1.481.2"
+        assert ds.file_meta.MediaStorageSOPClassUID == ds.SOPClassUID
+        assert ds.Modality == "RTDOSE"
+        assert ds.SpecificCharacterSet == "ISO_IR 192"
+        for kw in (
+            "PatientName", "PatientID", "PatientBirthDate", "PatientSex",
+            "StudyInstanceUID", "StudyDate", "StudyTime", "ReferringPhysicianName",
+            "StudyID", "AccessionNumber", "SeriesInstanceUID", "SeriesNumber",
+            "FrameOfReferenceUID", "PositionReferenceIndicator", "Manufacturer",
+            "InstanceNumber", "ImagePositionPatient", "ImageOrientationPatient",
+            "PixelSpacing", "SliceThickness", "DoseUnits", "DoseType",
+            "DoseSummationType", "DoseGridScaling", "NumberOfFrames",
+            "GridFrameOffsetVector", "FrameIncrementPointer",
+        ):
+            assert kw in ds, kw
+        assert ds.DoseUnits == "GY"
+        assert ds.DoseType == "PHYSICAL"
+        assert len(ds.GridFrameOffsetVector) == int(ds.NumberOfFrames) == 3
+
+    def test_non_ascii_patient_name_roundtrip(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "dose.dcm"
+        save_dicom_dose(np.ones((4, 4)), out, patient_name="Müller^José")
+        assert str(pydicom.dcmread(out).PatientName) == "Müller^José"
