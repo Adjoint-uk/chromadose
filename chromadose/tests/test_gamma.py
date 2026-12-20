@@ -1,6 +1,7 @@
 """Tests for the gamma analysis module."""
 
 import numpy as np
+import pytest
 
 from chromadose.analysis.gamma import gamma_2d
 
@@ -104,3 +105,29 @@ class TestGamma2D:
         result = gamma_2d(dose, dose, dose_criteria=2.0, distance_criteria_mm=2.0)
         assert result.metadata["dose_criteria_pct"] == 2.0
         assert result.metadata["distance_criteria_mm"] == 2.0
+
+
+@pytest.mark.parametrize("name", ["dose_criteria", "distance_criteria_mm", "pixel_size_mm"])
+@pytest.mark.parametrize("value", [0, -1, np.inf, np.nan])
+def test_invalid_gamma_scale(name, value):
+    grid = np.ones((3, 4))
+    with pytest.raises(ValueError, match=name):
+        gamma_2d(grid, grid, **{name: value})
+
+
+@pytest.mark.parametrize("threshold", [-1, 101, np.nan])
+def test_invalid_threshold(threshold):
+    grid = np.ones((3, 4))
+    with pytest.raises(ValueError, match="dose_threshold_pct"):
+        gamma_2d(grid, grid, dose_threshold_pct=threshold)
+
+
+def test_gamma_dimensions_and_labels():
+    grid = np.ones((3, 4))
+    with pytest.raises(ValueError, match="reference"):
+        gamma_2d(grid[None], grid)
+    with pytest.raises(ValueError, match="evaluated"):
+        gamma_2d(grid, grid[None])
+    assert gamma_2d(grid, grid).criteria == "3%/3mm global"
+    result = gamma_2d(grid, grid, dose_criteria=2.5, distance_criteria_mm=1.5)
+    assert result.criteria == "2.5%/1.5mm global"
