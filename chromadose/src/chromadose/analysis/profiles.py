@@ -7,6 +7,7 @@ like profile differences and distance-to-agreement (DTA).
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
@@ -204,6 +205,23 @@ def compare_profiles(
     Returns:
         ProfileComparison with difference metrics.
     """
+    # The evaluated profile is extrapolated linearly outside its measured
+    # range; tell the user when that invents part of the comparison.
+    lo = float(np.min(evaluated.position_mm))
+    hi = float(np.max(evaluated.position_mm))
+    ref_pos = np.asarray(reference.position_mm, dtype=float)
+    overshoot = np.maximum(lo - ref_pos, ref_pos - hi)
+    n_outside = int(np.count_nonzero(overshoot > 1e-6))
+    if n_outside:
+        warnings.warn(
+            f"{n_outside} of {ref_pos.size} reference positions lie outside the "
+            f"evaluated profile's range [{lo:g}, {hi:g}] mm (up to "
+            f"{float(np.max(overshoot)):.3g} mm); the evaluated dose there is "
+            "extrapolated, not measured",
+            UserWarning,
+            stacklevel=2,
+        )
+
     # Interpolate evaluated onto reference positions
     eval_interp = evaluated.interpolated(reference.position_mm)
 
