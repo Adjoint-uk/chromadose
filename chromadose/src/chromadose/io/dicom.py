@@ -12,6 +12,7 @@ Requires the optional `pydicom` dependency:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -206,17 +207,43 @@ def save_dicom_dose(
 
     ds = Dataset()
     ds.file_meta = file_meta
+    # UTF-8 so non-ASCII patient names / plan labels survive the round-trip.
+    ds.SpecificCharacterSet = "ISO_IR 192"
     ds.SOPClassUID = sop_class_uid
     ds.SOPInstanceUID = sop_instance_uid
 
-    # Patient / Study / Series
+    when = datetime.now()
+
+    # Patient module (Type 2 attributes must be present, may be empty)
     ds.PatientName = patient_name
     ds.PatientID = patient_id
+    ds.PatientBirthDate = ""
+    ds.PatientSex = ""
+
+    # General Study module
     ds.StudyInstanceUID = generate_uid()
+    ds.StudyDate = when.strftime("%Y%m%d")
+    ds.StudyTime = when.strftime("%H%M%S")
+    ds.ReferringPhysicianName = ""
+    ds.StudyID = ""
+    ds.AccessionNumber = ""
+
+    # General Series module
     ds.SeriesInstanceUID = generate_uid()
-    ds.FrameOfReferenceUID = generate_uid()
     ds.Modality = "RTDOSE"
+    ds.SeriesNumber = 1
+
+    # Frame of Reference module
+    ds.FrameOfReferenceUID = generate_uid()
+    ds.PositionReferenceIndicator = ""
+
+    # General Equipment module
     ds.Manufacturer = "chromadose"
+
+    # General Image / SOP common
+    ds.InstanceNumber = 1
+    ds.ContentDate = when.strftime("%Y%m%d")
+    ds.ContentTime = when.strftime("%H%M%S")
     if plan_label:
         ds.RTPlanLabel = plan_label
 
