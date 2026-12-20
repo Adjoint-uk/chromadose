@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `make_solver(method, calibration=None)` returns a ready solver instance for
+  all six methods; `ann` and `multigaussian` take their calibration object and
+  raise `TypeError` if it is missing or of the wrong type. `get_solver` is
+  unchanged.
+- `MultigaussianCalibration.to_dict`/`from_dict`/`save`/`load`: store a
+  Multigaussian calibration as JSON (`type`, `version`, doses, pixel samples)
+  and load it back with identical results.
+
+### Changed
+- Warn when film resampling discards the in-plane dose origin.
+
 ### Changed
 - Validate gamma inputs and preserve fractional criteria.
 
