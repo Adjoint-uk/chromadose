@@ -367,7 +367,24 @@ def export_rtdose(
     from chromadose.io.dicom import save_dicom_dose
 
     array = _load_npy(dose)
+    from chromadose.io.dicom import load_rt_plan_reference
+    from pydicom.errors import InvalidDicomError
+
+    plan_class_uid: str | None = None
+    plan_instance_uid: str | None = None
+    if rtplan:
+        try:
+            with _temp_file(rtplan, ".dcm") as plan_path:
+                plan_class_uid, plan_instance_uid = load_rt_plan_reference(plan_path)
+        except InvalidDicomError as exc:
+            raise ValueError(f"Invalid RT Plan upload: {exc}") from exc
     geometry = _select_geometry(rtplan, beam)
+    extra: dict[str, str] = {}
+    if plan_instance_uid is not None and plan_class_uid is not None:
+        extra = {
+            "referenced_plan_sop_instance_uid": plan_instance_uid,
+            "referenced_plan_sop_class_uid": plan_class_uid,
+        }
     with _temp_file(b"", ".dcm") as out:
         save_dicom_dose(
             array, out,
@@ -376,6 +393,7 @@ def export_rtdose(
             patient_id=patient_id,
             plan_label=plan_label,
             geometry=geometry,
+            **extra,
         )
         return out.read_bytes()
 
