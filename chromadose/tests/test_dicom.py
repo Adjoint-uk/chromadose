@@ -52,6 +52,49 @@ class TestRTDose:
 
 
 class TestResampleToFilm:
+    @staticmethod
+    def _rt(shape: tuple[int, int] = (10, 10), n: int = 1) -> RTDose:
+        return RTDose(
+            dose=np.ones((n, *shape)),
+            pixel_spacing_mm=(1.0, 1.0),
+            origin_mm=(0.0, 0.0, 0.0),
+        )
+
+    def test_film_larger_than_dose_warns_with_count(self) -> None:
+        # dose 10x10 mm grid at 1 mm; film 14x10 at 1 mm -> 4 extra rows of 10 px = 40
+        with pytest.warns(UserWarning, match=r"40 film pixels.*0 Gy"):
+            resample_to_film(self._rt(), film_shape=(14, 10), film_pixel_size_mm=1.0)
+
+    def test_film_larger_in_one_axis_only_warns_once(self) -> None:
+        with pytest.warns(UserWarning) as rec:
+            resample_to_film(self._rt(), film_shape=(10, 12), film_pixel_size_mm=1.0)
+        assert len([w for w in rec if "dose grid" in str(w.message)]) == 1
+
+    def test_film_within_dose_does_not_warn(self) -> None:
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            resample_to_film(self._rt(), film_shape=(10, 10), film_pixel_size_mm=1.0)
+            resample_to_film(self._rt(), film_shape=(5, 5), film_pixel_size_mm=1.0)
+
+    @pytest.mark.parametrize("size", [0.0, -1.0, float("nan"), float("inf")])
+    def test_invalid_pixel_size_raises(self, size: float) -> None:
+        with pytest.raises(ValueError, match="film_pixel_size_mm"):
+            resample_to_film(self._rt(), film_shape=(5, 5), film_pixel_size_mm=size)
+
+    @pytest.mark.parametrize("shape", [(0, 5), (5, 0), (-1, 5)])
+    def test_invalid_film_shape_raises(self, shape: tuple[int, int]) -> None:
+        with pytest.raises(ValueError, match="film_shape"):
+            resample_to_film(self._rt(), film_shape=shape, film_pixel_size_mm=1.0)
+
+    @pytest.mark.parametrize("idx", [-1, 2, 5])
+    def test_invalid_slice_index_raises(self, idx: int) -> None:
+        with pytest.raises(ValueError, match="valid range is 0 to 1"):
+            resample_to_film(
+                self._rt(n=2), film_shape=(5, 5), film_pixel_size_mm=1.0, slice_index=idx
+            )
+
     def test_same_resolution_centered(self) -> None:
         """Resampling at the same resolution should give similar values."""
         dose_2d = np.ones((20, 30)) * 2.0

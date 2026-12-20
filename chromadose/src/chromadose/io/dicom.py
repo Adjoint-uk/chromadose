@@ -428,9 +428,21 @@ def resample_to_film(
     Returns:
         2D dose array resampled to the film grid, shape (H, W).
     """
-    import warnings
-
     from scipy.interpolate import RegularGridInterpolator
+
+    if not np.isfinite(film_pixel_size_mm) or film_pixel_size_mm <= 0:
+        raise ValueError(
+            f"film_pixel_size_mm must be a positive finite number, got {film_pixel_size_mm}"
+        )
+    if len(film_shape) != 2 or any(n <= 0 for n in film_shape):
+        raise ValueError(
+            f"film_shape must be (H, W) with positive entries, got {film_shape}"
+        )
+    if not 0 <= slice_index < rt_dose.n_slices:
+        raise ValueError(
+            f"slice_index {slice_index} out of range; valid range is "
+            f"0 to {rt_dose.n_slices - 1}"
+        )
 
     if any(rt_dose.origin_mm[:2]):
         warnings.warn(
@@ -456,6 +468,24 @@ def resample_to_film(
     film_cols = np.arange(fW) * film_pixel_size_mm
     film_rows -= film_rows.mean()
     film_cols -= film_cols.mean()
+
+    # Film pixels outside the dose grid are filled with 0 Gy; tell the user.
+    # Extents are (n - 1) * spacing, so grids are centred and compared by half-extent.
+    tol = 1e-9
+    outside = (np.abs(film_rows)[:, None] > dose_rows.max() + tol) | (
+        np.abs(film_cols)[None, :] > dose_cols.max() + tol
+    )
+    n_outside = int(outside.sum())
+    if n_outside:
+        warnings.warn(
+            f"Film grid extends beyond the dose plane (film "
+            f"{(fH - 1) * film_pixel_size_mm:.1f} x {(fW - 1) * film_pixel_size_mm:.1f} mm, "
+            f"dose {(dH - 1) * row_sp:.1f} x {(dW - 1) * col_sp:.1f} mm): "
+            f"{n_outside} film pixels fall outside the dose grid and are filled "
+            f"with 0 Gy. Gamma results there are not meaningful.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     # Interpolate
     interp = RegularGridInterpolator(
