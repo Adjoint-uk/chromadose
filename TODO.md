@@ -2,13 +2,15 @@
 
 ## Current state
 
-🟡 **v0.9.1 released on PyPI** (2026-04-11). Strong code quality, 4 methods, 92 tests, docs deployed, CI green. **Not yet v1.0.0** — that release is gated on clinical validation + a peer-reviewed paper. Without those, clinical adoption is blocked.
+🟡 **v0.10.0** (CHANGELOG `[0.10.0]`, 2026-12-11; v0.9.1 was the last release recorded here as published on PyPI, 2026-04-11). Strong code quality, 6 solvers, 199 tests, docs deployed. **Not yet v1.0.0** — that release is gated on clinical validation + a peer-reviewed paper. Without those, clinical adoption is blocked.
 
 **What exists (chromadose/src/chromadose/):**
-- 4 multichannel dosimetry methods: Micke, Mayer, Multigaussian (MLE), ANN
+- 6 dose solvers: `MickeSolver`, `MayerSolver`, `MultigaussianSolver` (MLE), `ANNSolver`, `WeightedSolver`, `SmoothedPerturbationSolver` (`chromadose/src/chromadose/methods/`). `SmoothedPerturbationSolver` is validated in simulation only, not on measured film (CHANGELOG `[0.10.0]`)
 - All fully vectorized (numpy) — Mayer 0.04s, Multigaussian 4.7s per 550x500 image
-- 92 tests across all methods + gamma analysis + DICOM + calibration + CLI
+- 199 tests collected (`uv run pytest --collect-only -q`) across all methods + gamma analysis + DICOM + calibration + CLI
 - DICOM RT Dose import with automatic resampling to film grid
+- DICOM RT Dose export (`save_dicom_dose`, `export-dicom`) and DICOM SR export (`save_dicom_sr`, `export-sr`); conformance gaps tracked in #20
+- `batch-qa` CLI command, IEC 61217 beam geometry (`BeamGeometry`, `plan-geometry`, `--rtplan`), lateral scanner correction (`lateral-fit`; simulation-validated only) (CHANGELOG `[0.10.0]`)
 - PDF report generation
 - CLI entry point (`chromadose`)
 - Method comparison functionality
@@ -30,9 +32,9 @@
 | Radiochromic.com | Multigaussian | Cloud SaaS, proprietary |
 | OMG Dosimetry | Mayer only | Open source, Python <3.11, heavy deps |
 | Dosepy | Mayer | Open source, GUI-focused, pre-release |
-| **chromadose** | Micke + Mayer + Multigaussian + ANN | Open source, release-ready |
+| **chromadose** | Micke + Mayer + Multigaussian + ANN + Weighted + Smoothed | Open source, release-ready |
 
-**chromadose unique position:** Only tool with all 4 methods + open-source Multigaussian + principled uncertainty + modern Python + full test suite. Rivalling FilmQA Pro on science, surpassing it on accessibility and method breadth.
+**chromadose unique position:** Only tool with all 6 solvers + open-source Multigaussian + principled uncertainty + modern Python + full test suite. Rivalling FilmQA Pro on science, surpassing it on accessibility and method breadth.
 
 **What best-in-class still needs:**
 1. Peer-reviewed publication (clinical adoption gate)
@@ -44,12 +46,12 @@
 
 | Area | Now | Target |
 |------|-----|--------|
-| Methods | ✅ All 4 implemented | + Pre-trained ANN weights, FLASH mode |
-| Tests | ✅ 92 tests | + Clinical validation dataset |
-| DICOM | ✅ RT Dose import | + RT Dose export, DICOM SR |
+| Methods | ✅ All 6 implemented (Micke, Mayer, Multigaussian, ANN, Weighted, Smoothed) | + Pre-trained ANN weights, FLASH mode |
+| Tests | ✅ 199 tests | + Clinical validation dataset |
+| DICOM | ✅ RT Dose import, RT Dose export, DICOM SR export, IEC 61217 geometry (CHANGELOG `[0.10.0]`) | Close RT Dose conformance gaps (#20) |
 | Docs | ✅ Deployed (adjoint-uk.github.io/chromadose) | + Example notebooks |
 | Publication | ❌ None | Peer-reviewed paper in J. Appl. Clin. Med. Phys. |
-| PyPI | ✅ Published v0.9.1 | v1.0.0 after clinical validation |
+| PyPI | ✅ Published v0.9.1 (0.10.0 release to PyPI not verified here) | v1.0.0 after clinical validation |
 | Clinical validation | ❌ None | 10-15 IMRT/VMAT/SRS cases vs TPS |
 | Pre-trained models | ❌ None | ANN weights for EBT3/EBT4 + common scanners |
 | Community | ❌ None | GitHub stars, AAPM forum post, citation |
@@ -94,10 +96,10 @@
 - [ ] FLASH is the fastest-growing area in radiotherapy; positions chromadose as FLASH research standard
 
 ### M7 — Full clinical workflow
-- [ ] DICOM RT Dose export (send film dose back to TPS for archival)
-- [ ] DICOM Structured Report (SR) for formal QA documentation
-- [ ] Batch processing CLI: `chromadose batch-qa *.tif --cal calibration.json --ref tps.dcm`
-- [ ] IEC 61217 geometry metadata support (couch angles, gantry, collimator)
+- [x] DICOM RT Dose export (send film dose back to TPS for archival) — CHANGELOG `[0.10.0]` (`save_dicom_dose`, `export-dicom`); conformance gaps remain open in #20
+- [x] DICOM Structured Report (SR) for formal QA documentation — CHANGELOG `[0.10.0]` (`save_dicom_sr`, `export-sr`)
+- [x] Batch processing CLI: `chromadose batch-qa *.tif --cal calibration.json --ref tps.dcm` — CHANGELOG `[0.10.0]`
+- [x] IEC 61217 geometry metadata support (couch angles, gantry, collimator) — CHANGELOG `[0.10.0]` (`BeamGeometry`, `load_beam_geometry`, `plan-geometry`)
 
 ## Immediate next tasks (path to v1.0.0)
 

@@ -24,13 +24,19 @@ For production use with larger datasets, consider PyTorch (`chromadose[ann]`).
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import minimize
 
 from chromadose.core.types import CalibrationResult, DoseMap, FilmScan
+
+_TYPE = "ann"
+_VERSION = 1
 
 
 @dataclass
@@ -83,6 +89,15 @@ class ANNWeights:
         b3 = vec[idx:idx + 1]
 
         return cls(W1=W1, b1=b1, W2=W2, b2=b2, W3=W3, b3=b3)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Weights as lists, keyed by name."""
+        return {k: getattr(self, k).tolist() for k in ("W1", "b1", "W2", "b2", "W3", "b3")}
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ANNWeights:
+        """Rebuild weights from :meth:`to_dict` output."""
+        return cls(**{k: np.asarray(data[k], dtype=np.float64) for k in ("W1", "b1", "W2", "b2", "W3", "b3")})
 
     @classmethod
     def random_init(cls, n_input: int = 3, n_hidden: int = 32, seed: int = 42) -> ANNWeights:
@@ -234,6 +249,64 @@ class ANNCalibration:
         uncertainty = np.std(predictions, axis=0)
 
         return mean_dose, uncertainty
+
+    # ------------------------------------------------------------- persist
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-ready description of a trained calibration.
+
+        Holds the architecture, the input normalisation, the dose scale and
+        every ensemble member's weights and biases. Raises ``ValueError`` if
+        the calibration has not been fitted.
+        """
+        if not self.ensemble:
+            raise ValueError("cannot save an ANN calibration that has not been fitted")
+        return {
+            "type": _TYPE,
+            "version": _VERSION,
+            "architecture": {"n_input": 3, "n_hidden": self.n_hidden, "n_layers": 2},
+            "n_ensemble": self.n_ensemble,
+            "max_iter": self.max_iter,
+            "seed": self.seed,
+            "normalisation": {
+                "pixel_mean": np.asarray(self._pixel_mean).tolist(),
+                "pixel_std": np.asarray(self._pixel_std).tolist(),
+                "dose_scale": float(self._dose_scale),
+            },
+            "ensemble": [w.to_dict() for w in self.ensemble],
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ANNCalibration:
+        """Rebuild a trained calibration from :meth:`to_dict` output."""
+        if data.get("type") != _TYPE:
+            raise ValueError(f"not a chromadose ANN calibration (type {data.get('type')!r})")
+        version = data.get("version")
+        if version != _VERSION:
+            raise ValueError(f"unsupported ANN calibration version {version!r}")
+        arch = data["architecture"]
+        if arch.get("n_input") != 3 or arch.get("n_layers") != 2:
+            raise ValueError(f"unsupported ANN architecture {arch!r}")
+        cal = cls(
+            n_hidden=int(arch["n_hidden"]),
+            n_ensemble=int(data["n_ensemble"]),
+            max_iter=int(data["max_iter"]),
+            seed=int(data["seed"]),
+        )
+        norm = data["normalisation"]
+        cal._pixel_mean = np.asarray(norm["pixel_mean"], dtype=np.float64)
+        cal._pixel_std = np.asarray(norm["pixel_std"], dtype=np.float64)
+        cal._dose_scale = float(norm["dose_scale"])
+        cal.ensemble = [ANNWeights.from_dict(w) for w in data["ensemble"]]
+        return cal
+
+    def save(self, path: str | Path) -> None:
+        """Save to a JSON file (no pickle)."""
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2))
+
+    @classmethod
+    def load(cls, path: str | Path) -> ANNCalibration:
+        """Load from a JSON file written by :meth:`save`."""
+        return cls.from_dict(json.loads(Path(path).read_text()))
 
 
 class ANNSolver:
