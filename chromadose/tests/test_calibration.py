@@ -5,6 +5,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from chromadose.calibration import Calibration
 from chromadose.calibration.curves import fit_rational, rational_function
@@ -95,3 +96,17 @@ class TestCalibration:
         summary = cal.summary()
         assert "Dose range: 0.00 - 9.00 Gy" in summary
         assert "Red:" in summary
+
+
+class TestFromArraysValidation:
+    def test_nan_pixel_raises(self) -> None:
+        with pytest.raises(ValueError, match="row .*channel 1"):
+            Calibration.from_arrays(
+                [0.0, 1.0, 2.0], [0.9, 0.8, 0.7], [0.9, np.nan, 0.7], [0.9, 0.8, 0.7]
+            )
+
+    def test_negative_dose_raises(self) -> None:
+        with pytest.raises(ValueError, match="at index 0"):
+            Calibration.from_arrays(
+                [-1.0, 1.0, 2.0], [0.9, 0.8, 0.7], [0.9, 0.8, 0.7], [0.9, 0.8, 0.7]
+            )

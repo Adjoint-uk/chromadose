@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Validate gamma inputs and preserve fractional criteria.
 - Reject out-of-bounds dose profiles.
 - Reject invalid calibration regions and identify the failing ROI.
+- `CalibrationData` rejects non-finite or negative doses, non-finite pixel values
+  (including `pre_irrad`) and a `pre_irrad` shape that differs from `pixel_values`,
+  naming the offending index or row and channel.
 
 ### Deprecated
 - `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.

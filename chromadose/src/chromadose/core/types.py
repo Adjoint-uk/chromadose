@@ -71,6 +71,26 @@ class CalibrationData:
             )
         if self.pixel_values.ndim != 2 or self.pixel_values.shape[1] != 3:
             raise ValueError(f"pixel_values must be (n_doses, 3), got {self.pixel_values.shape}")
+        if self.pre_irrad is not None and self.pre_irrad.shape != self.pixel_values.shape:
+            raise ValueError(
+                f"pre_irrad shape {self.pre_irrad.shape} must match "
+                f"pixel_values shape {self.pixel_values.shape}"
+            )
+        bad_doses = np.flatnonzero(~np.isfinite(self.doses) | (self.doses < 0))
+        if bad_doses.size:
+            i = int(bad_doses[0])
+            raise ValueError(
+                f"doses must be finite and non-negative; got {self.doses[i]!r} at index {i}"
+            )
+        for name, arr in (("pixel_values", self.pixel_values), ("pre_irrad", self.pre_irrad)):
+            if arr is None:
+                continue
+            bad = np.argwhere(~np.isfinite(arr))
+            if bad.size:
+                row, chan = (int(v) for v in bad[0])
+                raise ValueError(
+                    f"{name} must be finite; got {arr[row, chan]!r} at row {row}, channel {chan}"
+                )
 
     @property
     def n_doses(self) -> int:

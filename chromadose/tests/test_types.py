@@ -101,6 +101,37 @@ class TestCalibrationData:
                 pixel_values=np.ones((3, 4)),
             )
 
+    @pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf, -0.5])
+    def test_bad_dose_raises_with_index(self, bad: float) -> None:
+        doses = np.array([0.0, 1.0, bad, 3.0])
+        with pytest.raises(ValueError, match="at index 2"):
+            CalibrationData(doses=doses, pixel_values=np.ones((4, 3)))
+
+    @pytest.mark.parametrize("bad", [np.nan, np.inf, -np.inf])
+    def test_non_finite_pixel_raises_with_row_channel(self, bad: float) -> None:
+        pixels = np.ones((4, 3))
+        pixels[1, 2] = bad
+        with pytest.raises(ValueError, match="pixel_values.*row 1, channel 2"):
+            CalibrationData(doses=np.arange(4.0), pixel_values=pixels)
+
+    def test_non_finite_pre_irrad_raises_with_row_channel(self) -> None:
+        pre = np.ones((4, 3))
+        pre[3, 0] = np.nan
+        with pytest.raises(ValueError, match="pre_irrad.*row 3, channel 0"):
+            CalibrationData(doses=np.arange(4.0), pixel_values=np.ones((4, 3)), pre_irrad=pre)
+
+    def test_pre_irrad_shape_mismatch_raises(self) -> None:
+        with pytest.raises(ValueError, match="pre_irrad shape"):
+            CalibrationData(
+                doses=np.arange(4.0), pixel_values=np.ones((4, 3)), pre_irrad=np.ones((3, 3))
+            )
+
+    def test_valid_pre_irrad_constructs(self) -> None:
+        cd = CalibrationData(
+            doses=np.arange(4.0), pixel_values=np.ones((4, 3)), pre_irrad=np.ones((4, 3))
+        )
+        assert cd.channels == 6
+
     def test_valid_construction(self, synthetic_cal_data: CalibrationData) -> None:
         assert synthetic_cal_data.n_doses == 7
         assert synthetic_cal_data.channels == 3
