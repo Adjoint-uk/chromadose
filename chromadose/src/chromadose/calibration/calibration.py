@@ -107,20 +107,36 @@ class Calibration:
 
     @classmethod
     def load(cls, path: str | Path) -> Calibration:
-        """Load calibration from a JSON file."""
-        data = json.loads(Path(path).read_text())
-        cal = cls.__new__(cls)
-        cal.cal_data = CalibrationData(
-            doses=np.array(data["doses"]),
-            pixel_values=np.array(data["pixel_values"]),
-        )
-        fp = data["fit_params"]
-        cal.result = CalibrationResult(
-            red=FitParams(**fp["red"]),
-            green=FitParams(**fp["green"]),
-            blue=FitParams(**fp["blue"]),
-            cal_data=cal.cal_data,
-        )
+        """Load calibration from a JSON file.
+
+        Raises:
+            ValueError: If the file is not valid JSON or lacks ``doses``,
+                ``pixel_values`` or the ``fit_params`` of the three channels.
+        """
+        path = Path(path)
+        try:
+            data = json.loads(path.read_text())
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path} is not a valid calibration file (not JSON): {exc}") from exc
+        try:
+            cal = cls.__new__(cls)
+            cal.cal_data = CalibrationData(
+                doses=np.array(data["doses"]),
+                pixel_values=np.array(data["pixel_values"]),
+            )
+            fp = data["fit_params"]
+            cal.result = CalibrationResult(
+                red=FitParams(**fp["red"]),
+                green=FitParams(**fp["green"]),
+                blue=FitParams(**fp["blue"]),
+                cal_data=cal.cal_data,
+            )
+        except KeyError as exc:
+            raise ValueError(
+                f"{path} is not a valid calibration file: missing key {exc.args[0]!r}"
+            ) from exc
+        except (TypeError, AttributeError, ValueError) as exc:
+            raise ValueError(f"{path} is not a valid calibration file: {exc}") from exc
         return cal
 
     def plot_curves(self, ax: Axes | None = None) -> Figure:

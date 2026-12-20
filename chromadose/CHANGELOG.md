@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Fitting a calibration with fewer than 3 dose points raises a `ValueError` (the model has 3 parameters) instead of a scipy `TypeError`, and `Calibration.load` raises a `ValueError` naming the file and the missing key for a calibration file that is not JSON or is incomplete. `calibrate`, `solve` and `batch-qa` report both as one-line errors (#107).
 - `compare_profiles` warns when reference positions lie outside the evaluated profile's range, where the evaluated dose is extrapolated rather than measured. Values are unchanged (#104).
 - `MickeSolver`, `WeightedSolver`, `SmoothedPerturbationSolver`, `solve_perturbation` and `fit_dose_and_perturbation` raise `ValueError` naming `n_iterations` unless it is an integer >= 1. Before, 0 or a negative value silently skipped the Gauss-Newton loop and a float gave a bare `TypeError` (#102).
 - `register_auto`, `register_manual` and `apply_rigid_transform` validate their inputs and raise `ValueError` naming the argument: `pixel_size_mm` must be finite and > 0, `max_shift_mm` and `max_angle_deg` finite and >= 0, `dose_threshold_pct` in [0, 100], images 2-D, and `register_auto` doses finite. Before, a zero pixel size gave `ZeroDivisionError` and negative limits an obscure scipy error (#99).

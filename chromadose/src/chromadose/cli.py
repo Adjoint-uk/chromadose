@@ -252,12 +252,16 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
         pixel_values[i, 1] = np.mean(film.green[y0:y1, x0:x1])
         pixel_values[i, 2] = np.mean(film.blue[y0:y1, x0:x1])
 
-    cal = Calibration.from_arrays(
-        doses=doses,
-        red_pixels=pixel_values[:, 0],
-        green_pixels=pixel_values[:, 1],
-        blue_pixels=pixel_values[:, 2],
-    )
+    try:
+        cal = Calibration.from_arrays(
+            doses=doses,
+            red_pixels=pixel_values[:, 0],
+            green_pixels=pixel_values[:, 1],
+            blue_pixels=pixel_values[:, 2],
+        )
+    except (ValueError, RuntimeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     cal.save(args.output)
     print(f"Calibration saved to {args.output}")
     print(cal.summary())
@@ -284,10 +288,14 @@ def _cmd_solve(args: argparse.Namespace) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
     else:
-        cal = Calibration.load(args.cal)
-        film = _apply_lateral(load_tiff(args.film), args)
-        solver = get_solver(args.method)()
-        result = solver.solve(film, cal.result)
+        try:
+            cal = Calibration.load(args.cal)
+            film = _apply_lateral(load_tiff(args.film), args)
+            solver = get_solver(args.method)()
+            result = solver.solve(film, cal.result)
+        except (ValueError, RuntimeError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
 
     np.save(args.output, result.dose)
     print(f"Dose map saved to {args.output}")
@@ -577,7 +585,11 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
 
-    cal = Calibration.load(args.cal)
+    try:
+        cal = Calibration.load(args.cal)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
     solver = get_solver(args.method)()
 
     # Load the shared reference once — parsing a DICOM RT Dose (or even a .npy)
