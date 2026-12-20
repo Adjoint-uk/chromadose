@@ -1,5 +1,7 @@
 """Tests for the gamma analysis module."""
 
+import warnings
+
 import numpy as np
 import pytest
 
@@ -142,9 +144,9 @@ class TestNoEvaluablePoints:
         assert result.pass_rate == 0.0
         assert np.all(np.isnan(result.gamma_map))
 
-    def test_nan_reference_warns(self):
+    def test_infinite_reference_warns(self):
         ref = np.full((10, 10), 2.0)
-        ref[0, 0] = np.nan
+        ref[0, 0] = np.inf
         with pytest.warns(UserWarning, match="no finite maximum"):
             result = gamma_2d(ref, np.full((10, 10), 2.0), pixel_size_mm=1.0)
         assert result.points_evaluated == 0
@@ -181,3 +183,48 @@ class TestNoEvaluablePoints:
                 pixel_size_mm=1.0,
             )
         assert result.points_evaluated == 0
+
+
+class TestNaNReference:
+    @staticmethod
+    def _grids():
+        y, x = np.mgrid[0:30, 0:30]
+        ref = 2.0 * np.exp(-((x - 15) ** 2 + (y - 15) ** 2) / 150.0)
+        evl = 1.03 * np.roll(ref, 1, axis=1)
+        return ref, evl
+
+    @pytest.mark.parametrize("is_global", [True, False])
+    def test_nan_voxels_ignored_like_masked(self, is_global):
+        ref, evl = self._grids()
+        nan_ref = ref.copy()
+        # Include the position of the global maximum so a plain max would be NaN.
+        nan_ref[15, 15] = np.nan
+        nan_ref[0:3, 0:3] = np.nan
+        nan_ref[20, 5] = np.nan
+        nan_mask = np.isnan(nan_ref)
+        # Same arrays with those voxels removed: below any threshold, so unevaluated.
+        masked = np.where(nan_mask, -1.0, nan_ref)
+        kwargs = {"dose_criteria_is_global": is_global}
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            got = gamma_2d(nan_ref, evl, **kwargs)
+        want = gamma_2d(masked, evl, **kwargs)
+        assert got.points_evaluated == want.points_evaluated
+        assert got.points_passed == want.points_passed
+        assert got.pass_rate == want.pass_rate
+        np.testing.assert_array_equal(got.gamma_map, want.gamma_map)
+        assert np.all(np.isnan(got.gamma_map[nan_mask]))
+        assert got.points_evaluated > 0
+
+    def test_nan_excluded_from_denominator_and_max(self):
+        ref = np.full((10, 10), 2.0)
+        ref[0, :] = np.nan
+        result = gamma_2d(ref, np.full((10, 10), 2.0), pixel_size_mm=1.0)
+        assert result.points_evaluated == 90
+        assert result.pass_rate == 1.0
+
+    def test_all_nan_reference_raises(self):
+        ref = np.full((10, 10), np.nan)
+        with pytest.raises(ValueError, match="only NaN"):
+            gamma_2d(ref, np.full((10, 10), 2.0))
+
