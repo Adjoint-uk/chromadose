@@ -217,6 +217,51 @@ def _missing_input(*paths: str) -> bool:
     return False
 
 
+def _output_dir_missing(path: str | None) -> bool:
+    """Print a one-line error and return True if the folder of an output path does not exist."""
+    if path and not Path(path).resolve().parent.is_dir():
+        print(f"Error: output folder {Path(path).resolve().parent} does not exist", file=sys.stderr)
+        return True
+    return False
+
+
+def _load_npy(path: str) -> NDArray[np.floating] | None:
+    """Load a numeric ``.npy`` dose map; print a one-line error and return None if unusable."""
+    try:
+        array = np.load(path, allow_pickle=False)
+    except FileNotFoundError:
+        print(f"Error: {path} not found", file=sys.stderr)
+        return None
+    except (OSError, ValueError, EOFError) as exc:
+        print(f"Error: cannot read {path} as a NumPy .npy file: {exc}", file=sys.stderr)
+        return None
+    if not (np.issubdtype(array.dtype, np.number) and not np.issubdtype(array.dtype, np.complexfloating)):
+        print(f"Error: {path} must hold real numbers, got dtype {array.dtype}", file=sys.stderr)
+        return None
+    return array
+
+
+def _bad_dose_pair(
+    measured_path: str,
+    measured: NDArray[np.floating],
+    reference_path: str,
+    reference: NDArray[np.floating],
+) -> bool:
+    """Print a one-line error and return True unless both maps are 2-D and the same shape."""
+    for path, array in ((measured_path, measured), (reference_path, reference)):
+        if array.ndim != 2:
+            print(f"Error: {path} must be a 2-D dose map, got shape {array.shape}", file=sys.stderr)
+            return True
+    if measured.shape != reference.shape:
+        print(
+            f"Error: shape mismatch: {measured_path} is {measured.shape} but "
+            f"{reference_path} is {reference.shape}",
+            file=sys.stderr,
+        )
+        return True
+    return False
+
+
 def _lateral_paths(args: argparse.Namespace) -> list[str]:
     """The --lateral correction file as a list (empty when not given), for _missing_input."""
     lateral = getattr(args, "lateral", None)
@@ -228,7 +273,7 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
 
-    if _missing_input(*args.films, *_lateral_paths(args)):
+    if _missing_input(*args.films, *_lateral_paths(args)) or _output_dir_missing(args.output):
         return 1
 
     if args.dpi is not None:
@@ -270,7 +315,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     from chromadose.core.image import load_tiff
     from chromadose.methods import get_solver, make_solver
 
-    if _missing_input(args.film, args.cal, *_lateral_paths(args)):
+    if _missing_input(args.film, args.cal, *_lateral_paths(args)) or _output_dir_missing(args.output):
         return 1
     if args.method in _CAL_FILE_METHODS:
         method_cal = _load_method_calibration(args.cal, args.method)
@@ -464,8 +509,14 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
     """Run the gamma command."""
     from chromadose.analysis.gamma import gamma_2d
 
-    measured = np.load(args.measured)
-    reference = np.load(args.reference)
+    if _output_dir_missing(args.output):
+        return 1
+    measured = _load_npy(args.measured)
+    reference = _load_npy(args.reference)
+    if measured is None or reference is None:
+        return 1
+    if _bad_dose_pair(args.measured, measured, args.reference, reference):
+        return 1
 
     result = gamma_2d(
         reference, measured,
@@ -492,8 +543,19 @@ def _cmd_report(args: argparse.Namespace) -> int:
     from chromadose.core.types import DoseMap
     from chromadose.io.report import generate_report
 
-    measured = np.load(args.measured)
-    reference = np.load(args.reference) if args.reference else None
+    if _output_dir_missing(args.output):
+        return 1
+    measured = _load_npy(args.measured)
+    if measured is None:
+        return 1
+    reference = None
+    if args.reference:
+        reference = _load_npy(args.reference)
+        if reference is None or _bad_dose_pair(args.measured, measured, args.reference, reference):
+            return 1
+    elif measured.ndim != 2:
+        print(f"Error: {args.measured} must be a 2-D dose map, got shape {measured.shape}", file=sys.stderr)
+        return 1
 
     # Build a minimal DoseMap
     dm = DoseMap(
@@ -689,7 +751,14 @@ def _cmd_export_dicom(args: argparse.Namespace) -> int:
         save_dicom_dose,
     )
 
-    dose = np.load(args.dose)
+    if _output_dir_missing(args.output):
+        return 1
+    dose = _load_npy(args.dose)
+    if dose is None:
+        return 1
+    if dose.ndim not in (2, 3):
+        print(f"Error: {args.dose} must be a 2-D or 3-D dose map, got shape {dose.shape}", file=sys.stderr)
+        return 1
     px = _pixel_size(args)
     geometry = _geometry_from_rtplan(args.rtplan)
     class_uid: str = _RT_PLAN_SOP_CLASS_UID
@@ -721,13 +790,19 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
     """Run the export-sr command."""
     from chromadose.io.dicom_sr import save_dicom_sr
 
-    measured = np.load(args.measured)
+    if _output_dir_missing(args.output):
+        return 1
+    measured = _load_npy(args.measured)
+    if measured is None:
+        return 1
 
     gamma_result = None
     if args.reference:
         from chromadose.analysis.gamma import gamma_2d
 
-        reference = np.load(args.reference)
+        reference = _load_npy(args.reference)
+        if reference is None or _bad_dose_pair(args.measured, measured, args.reference, reference):
+            return 1
         gamma_result = gamma_2d(
             reference, measured,
             dose_criteria=args.dose_crit,
