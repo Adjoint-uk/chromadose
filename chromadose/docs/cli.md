@@ -96,6 +96,19 @@ Solve many treatment films with a shared calibration and, optionally,
 gamma-compare each one against a single reference dose. Per-film dose maps,
 gamma maps, and a `summary.csv` are written to the output directory.
 
+> **Check alignment before interpreting gamma.** With a DICOM reference and
+> no `--film-origin-mm`, `batch-qa` centres the maximum-dose slice on each
+> film. It discards the in-plane position in `ImagePositionPatient`
+> (`origin_mm`). This can give a plausible pass rate for the wrong location.
+> A zero origin alone does not establish alignment. Check the slice,
+> orientation, pixel spacing and centre against the film setup. If you know
+> where the film sat, pass `--film-origin-mm X Y` (patient x, y in mm of the
+> centre of the film's first pixel) to place it in patient coordinates;
+> only axial orientation is handled. Otherwise register the reference
+> separately and pass a `.npy` array on the film grid (`--film-origin-mm` is
+> ignored for a `.npy` reference). Use separate batches when films require
+> different reference grids.
+
 ```bash
 chromadose batch-qa *.tif \
   --cal calibration.json \
