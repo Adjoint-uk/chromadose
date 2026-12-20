@@ -11,6 +11,7 @@ Requires the optional `pydicom` dependency:
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,12 @@ from chromadose.core.types import BeamGeometry
 
 # DICOM SOP Class UID for RT Dose Storage.
 _RT_DOSE_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.481.2"
+_RT_PLAN_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.481.5"
+# DoseSummationType values that make ReferencedRTPlanSequence required (Type 1C)
+# in the RT Dose module (PS3.3 C.8.8.3).
+_PLAN_REF_SUMMATION_TYPES = frozenset(
+    {"PLAN", "MULTI_PLAN", "FRACTION", "BEAM", "BRACHY", "CONTROL_POINT"}
+)
 
 
 @dataclass(frozen=True)
@@ -138,6 +145,8 @@ def save_dicom_dose(
     plan_label: str = "",
     dose_summation_type: str = "PLAN",
     geometry: BeamGeometry | None = None,
+    referenced_plan_sop_instance_uid: str | None = None,
+    referenced_plan_sop_class_uid: str = _RT_PLAN_SOP_CLASS_UID,
 ) -> None:
     """Write a dose distribution to a DICOM RT Dose file.
 
@@ -161,6 +170,14 @@ def save_dicom_dose(
             gantry / collimator / couch angles are written as standard DICOM
             angle attributes (a supplementary annotation — these belong to the
             RT Beam module, not the RT Dose IOD, but are widely readable).
+        referenced_plan_sop_instance_uid: SOP Instance UID of the RT Plan this
+            dose was computed for. When given, a ReferencedRTPlanSequence is
+            written. DICOM requires it for DoseSummationType PLAN, MULTI_PLAN,
+            FRACTION, BEAM, BRACHY and CONTROL_POINT; if one of those is used
+            (PLAN is the default) and no UID is given, a UserWarning is emitted
+            and the file is written without the sequence (not conformant).
+        referenced_plan_sop_class_uid: SOP Class UID of the referenced plan;
+            defaults to RT Plan Storage.
 
     Raises:
         ImportError: If pydicom is not installed.
@@ -275,6 +292,19 @@ def save_dicom_dose(
     ds.DoseUnits = "GY"
     ds.DoseType = "PHYSICAL"
     ds.DoseSummationType = dose_summation_type
+    if referenced_plan_sop_instance_uid:
+        ref = Dataset()
+        ref.ReferencedSOPClassUID = UID(referenced_plan_sop_class_uid)
+        ref.ReferencedSOPInstanceUID = UID(referenced_plan_sop_instance_uid)
+        ds.ReferencedRTPlanSequence = [ref]
+    elif dose_summation_type in _PLAN_REF_SUMMATION_TYPES:
+        warnings.warn(
+            f"DoseSummationType {dose_summation_type!r} requires "
+            "ReferencedRTPlanSequence but no referenced_plan_sop_instance_uid "
+            "was given; the RT Dose file will not be DICOM-conformant.",
+            UserWarning,
+            stacklevel=2,
+        )
     ds.DoseGridScaling = dose_grid_scaling
     if n_slices > 1:
         ds.NumberOfFrames = n_slices
