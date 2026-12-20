@@ -1,6 +1,7 @@
 """Tests for the dose profiles module."""
 
 import numpy as np
+import pytest
 
 from chromadose.analysis.profiles import (
     DoseProfile,
@@ -103,3 +104,27 @@ class TestCompareProfiles:
         comp = compare_profiles(ref, evl)
         assert comp.dose_diff.shape == (50,)
         assert comp.dose_diff_pct.shape == (50,)
+
+
+@pytest.mark.parametrize("extract, size", [(extract_row_profile, 3), (extract_col_profile, 4)])
+def test_profile_bounds(extract, size):
+    grid = np.arange(12.).reshape(3, 4)
+    for index in (-1, size):
+        with pytest.raises(IndexError, match=f"0[.][.]{size - 1}"):
+            extract(grid, index)
+    for index in (0, size - 1):
+        expected = grid[index] if size == 3 else grid[:, index]
+        np.testing.assert_array_equal(extract(grid, index).dose, expected)
+
+
+def test_line_bounds():
+    grid = np.arange(12.).reshape(3, 4)
+    for point in [(-0.1, 0), (0, -1), (2.1, 0), (0, 4)]:
+        with pytest.raises(ValueError):
+            extract_line_profile(grid, point, (0, 0))
+        with pytest.raises(ValueError):
+            extract_line_profile(grid, (0, 0), point)
+    with pytest.raises(ValueError, match="n_points"):
+        extract_line_profile(grid, (0, 0), (2, 3), n_points=1)
+    line = extract_line_profile(grid, (0, 0), (2, 3), n_points=3)
+    np.testing.assert_allclose(line.dose, [0, 5.5, 11])

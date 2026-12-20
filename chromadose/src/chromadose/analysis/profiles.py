@@ -61,7 +61,12 @@ def extract_row_profile(
 
     Returns:
         DoseProfile along the specified row.
+
+    Raises:
+        IndexError: If the row index is outside the dose map.
     """
+    if not 0 <= row < dose.shape[0]:
+        raise IndexError(f"row {row} outside 0..{dose.shape[0] - 1}")
     W = dose.shape[1]
     positions = np.arange(W, dtype=np.float64) * pixel_size_mm
     if not label:
@@ -85,7 +90,12 @@ def extract_col_profile(
 
     Returns:
         DoseProfile along the specified column.
+
+    Raises:
+        IndexError: If the col index is outside the dose map.
     """
+    if not 0 <= col < dose.shape[1]:
+        raise IndexError(f"col {col} outside 0..{dose.shape[1] - 1}")
     H = dose.shape[0]
     positions = np.arange(H, dtype=np.float64) * pixel_size_mm
     if not label:
@@ -115,8 +125,16 @@ def extract_line_profile(
 
     Returns:
         DoseProfile along the line.
+
+    Raises:
+        ValueError: If either endpoint is outside the map or n_points is below two.
     """
     H, W = dose.shape
+    if n_points < 2:
+        raise ValueError("n_points must be at least 2")
+    for name, (row, col) in (("start", start), ("end", end)):
+        if not (0 <= row <= H - 1 and 0 <= col <= W - 1):
+            raise ValueError(f"{name} {(row, col)} outside dose map {dose.shape}")
     t = np.linspace(0, 1, n_points)
     rows = start[0] + t * (end[0] - start[0])
     cols = start[1] + t * (end[1] - start[1])
