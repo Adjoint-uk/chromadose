@@ -96,6 +96,22 @@ class TestCompareProfiles:
         comp = compare_profiles(ref, evl)
         np.testing.assert_allclose(comp.mean_abs_diff_pct, 3.0, atol=0.1)
 
+    def test_warns_when_evaluated_range_is_shorter(self) -> None:
+        ref = DoseProfile(position_mm=np.linspace(0, 10, 11), dose=np.ones(11))
+        evl = DoseProfile(position_mm=np.linspace(0, 8, 9), dose=np.ones(9))
+        with pytest.warns(UserWarning, match=r"2 of 11 reference positions.*up to 2 mm"):
+            comp = compare_profiles(ref, evl)
+        np.testing.assert_allclose(comp.evaluated.dose, 1.0)
+
+    def test_no_warning_when_evaluated_range_covers_reference(self) -> None:
+        import warnings
+
+        ref = DoseProfile(position_mm=np.linspace(1, 9, 9), dose=np.ones(9))
+        evl = DoseProfile(position_mm=np.linspace(0, 10, 11), dose=np.ones(11))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            compare_profiles(ref, evl)
+
     def test_diff_shape(self) -> None:
         pos = np.linspace(0, 10, 50)
         dose = np.ones(50) * 2.0
