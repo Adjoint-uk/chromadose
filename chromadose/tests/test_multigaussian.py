@@ -1,6 +1,9 @@
 """Tests for the Multigaussian (Mendez 2018) dose solver."""
 
+import json
+
 import numpy as np
+import pytest
 
 from chromadose.core.types import CalibrationResult, FilmScan
 from chromadose.methods.multigaussian import MultigaussianCalibration, MultigaussianSolver
@@ -305,3 +308,50 @@ class TestMultigaussianAccuracy:
             assert "solve_6channel" in str(e)
         else:
             raise AssertionError("expected ValueError")
+
+
+class TestMultigaussianPersistence:
+    def test_round_trip_dose_maps(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        from chromadose.calibration import Calibration
+
+        mg_cal = _make_mg_calibration(n_samples=100)
+        path = tmp_path / "mg.json"
+        mg_cal.save(path)
+        loaded = MultigaussianCalibration.load(path)
+
+        assert loaded.mean_model == mg_cal.mean_model
+        assert loaded.channel_models == mg_cal.channel_models
+
+        cal = Calibration.from_arrays(
+            doses=CALIBRATION_DOSES,
+            red_pixels=KNOWN_RED.pixel(CALIBRATION_DOSES),
+            green_pixels=KNOWN_GREEN.pixel(CALIBRATION_DOSES),
+            blue_pixels=KNOWN_BLUE.pixel(CALIBRATION_DOSES),
+        ).result
+        d = np.array([[0.5, 2.0, 4.0], [6.0, 8.0, 1.0]])
+        film = FilmScan(
+            red=KNOWN_RED.pixel(d), green=KNOWN_GREEN.pixel(d), blue=KNOWN_BLUE.pixel(d)
+        )
+        a = MultigaussianSolver(mg_cal).solve(film, cal)
+        b = MultigaussianSolver(loaded).solve(film, cal)
+        np.testing.assert_allclose(b.dose, a.dose, rtol=1e-12)
+        np.testing.assert_allclose(b.uncertainty, a.uncertainty, rtol=1e-12)
+
+    def test_wrong_type_raises(self) -> None:
+        data = _make_mg_calibration(n_samples=20).to_dict()
+        data["type"] = "ann"
+        with pytest.raises(ValueError, match="multigaussian"):
+            MultigaussianCalibration.from_dict(data)
+
+    def test_unknown_version_raises(self) -> None:
+        data = _make_mg_calibration(n_samples=20).to_dict()
+        data["version"] = 99
+        with pytest.raises(ValueError, match="version"):
+            MultigaussianCalibration.from_dict(data)
+
+    def test_file_has_type_and_version(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        path = tmp_path / "mg.json"
+        _make_mg_calibration(n_samples=20).save(path)
+        data = json.loads(path.read_text())
+        assert data["type"] == "multigaussian"
+        assert data["version"] == 1

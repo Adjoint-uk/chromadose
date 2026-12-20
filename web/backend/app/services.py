@@ -12,6 +12,7 @@ import base64
 import io
 import json
 import tempfile
+import threading
 import warnings
 from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
@@ -328,13 +329,45 @@ def plan_geometry(rtplan: bytes, *, include_setup: bool) -> list[dict[str, Any]]
     ]
 
 
+def _select_geometry(rtplan: bytes | None, beam: str):  # type: ignore[no-untyped-def]
+    """Pick the beam geometry to stamp from an RT Plan (first beam if ``beam`` is empty).
+
+    ``beam`` matches a beam name or a beam number. Raises ValueError (HTTP 422) listing
+    the available beam names if it matches nothing.
+    """
+    if not rtplan:
+        return None
+    from chromadose.io.dicom import load_beam_geometry
+
+    with _temp_file(rtplan, ".dcm") as path:
+        beams = load_beam_geometry(path)
+    if not beams:
+        raise ValueError("RT Plan has no treatment beams")
+    beam = beam.strip()
+    if not beam:
+        return beams[0]
+    for b in beams:
+        if b.beam_name == beam or (b.beam_number is not None and str(b.beam_number) == beam):
+            return b
+    names = ", ".join(b.beam_name or f"#{b.beam_number}" for b in beams)
+    raise ValueError(f"Unknown beam '{beam}'; available beams: {names}")
+
+
 def export_rtdose(
-    dose: bytes, *, pixel_size_mm: float, patient_name: str, patient_id: str, plan_label: str
+    dose: bytes,
+    *,
+    pixel_size_mm: float,
+    patient_name: str,
+    patient_id: str,
+    plan_label: str,
+    rtplan: bytes | None = None,
+    beam: str = "",
 ) -> bytes:
     """Export a dose map (.npy) to a DICOM RT Dose file, returned as bytes."""
     from chromadose.io.dicom import save_dicom_dose
 
     array = _load_npy(dose)
+    geometry = _select_geometry(rtplan, beam)
     with _temp_file(b"", ".dcm") as out:
         save_dicom_dose(
             array, out,
@@ -342,6 +375,7 @@ def export_rtdose(
             patient_name=patient_name,
             patient_id=patient_id,
             plan_label=plan_label,
+            geometry=geometry,
         )
         return out.read_bytes()
 
@@ -358,10 +392,13 @@ def export_sr(
     patient_name: str,
     patient_id: str,
     plan_label: str,
+    rtplan: bytes | None = None,
+    beam: str = "",
 ) -> bytes:
     """Export a QA result to a DICOM Structured Report, returned as bytes."""
     from chromadose.io.dicom_sr import save_dicom_sr
 
+    geometry = _select_geometry(rtplan, beam)
     meas = _load_npy(measured)
     gamma_result = None
     if reference:
@@ -381,8 +418,16 @@ def export_sr(
             patient_name=patient_name,
             patient_id=patient_id,
             plan_label=plan_label,
+            geometry=geometry,
         )
         return out.read_bytes()
+
+
+# chromadose.io.report drives matplotlib through global pyplot state
+# (plt.subplots, plt.tight_layout() without a figure, plt.close). Requests run
+# in worker threads (see app/preview.py for the same hazard), so concurrent
+# reports could interleave on the "current figure". Serialise them.
+_REPORT_LOCK = threading.Lock()
 
 
 def build_report(
@@ -416,12 +461,14 @@ def build_report(
         )
 
     with _temp_file(b"", ".pdf") as out:
-        generate_report(
-            out, dose_map,
-            gamma_result=gamma_result,
-            reference_dose=ref,
-            title=title,
-            patient_id=patient_id,
-            plan_name=plan_name,
-        )
+        with _REPORT_LOCK:
+            generate_report(
+                out,
+                dose_map,
+                gamma_result=gamma_result,
+                reference_dose=ref,
+                title=title,
+                patient_id=patient_id,
+                plan_name=plan_name,
+            )
         return out.read_bytes()

@@ -53,7 +53,9 @@ yet reproduced them on measured films.
 
 from __future__ import annotations
 
-from typing import Literal
+import json
+from pathlib import Path
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -63,6 +65,9 @@ from chromadose.calibration.curves import fit_rational
 from chromadose.core.types import CalibrationResult, DoseMap, FilmScan, FitParams
 
 MeanModel = Literal["auto", "rational", "spline", "linear"]
+
+_TYPE = "multigaussian"
+_VERSION = 1
 
 
 class MultigaussianCalibration:
@@ -242,6 +247,46 @@ class MultigaussianCalibration:
             mahal = np.sum(diff * np.linalg.solve(cov, diff[..., None])[..., 0], axis=1)
             log_det = np.linalg.slogdet(cov)[1]
         return 0.5 * (mahal + log_det)
+
+    # ------------------------------------------------------------- persist
+    def to_dict(self) -> dict[str, Any]:
+        """JSON-ready description of the calibration.
+
+        Everything else (means, covariances, mean models) is derived from the
+        doses and pixel samples, so those are what is stored. Loading rebuilds
+        the same calibration exactly. The file grows with the number of
+        sampled pixels.
+        """
+        return {
+            "type": _TYPE,
+            "version": _VERSION,
+            "mean_model": self.mean_model,
+            "doses": self.doses.tolist(),
+            "pixel_samples": self.pixel_samples.tolist(),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> MultigaussianCalibration:
+        """Rebuild a calibration from :meth:`to_dict` output."""
+        if data.get("type") != _TYPE:
+            raise ValueError(f"not a chromadose multigaussian calibration (type {data.get('type')!r})")
+        version = data.get("version")
+        if version != _VERSION:
+            raise ValueError(f"unsupported multigaussian calibration version {version!r}")
+        return cls(
+            doses=np.asarray(data["doses"], dtype=np.float64),
+            pixel_samples=np.asarray(data["pixel_samples"], dtype=np.float64),
+            mean_model=data.get("mean_model", "auto"),
+        )
+
+    def save(self, path: str | Path) -> None:
+        """Save to a JSON file."""
+        Path(path).write_text(json.dumps(self.to_dict(), indent=2))
+
+    @classmethod
+    def load(cls, path: str | Path) -> MultigaussianCalibration:
+        """Load from a JSON file written by :meth:`save`."""
+        return cls.from_dict(json.loads(Path(path).read_text()))
 
     @classmethod
     def from_film_rois(

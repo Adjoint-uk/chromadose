@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from app import services
+from app.concurrency import run_limited
 
 router = APIRouter(prefix="/api", tags=["dicom"])
 
@@ -51,12 +52,15 @@ async def export_rtdose(
     patient_name: str = Form(""),
     patient_id: str = Form(""),
     plan_label: str = Form(""),
+    plan: UploadFile | None = File(None, description="Optional DICOM RT Plan for beam geometry"),
+    beam: str = Form("", description="Beam name or number from the plan (default: first beam)"),
 ) -> Response:
     """Export a dose map to a DICOM RT Dose file."""
     data = _run(
         services.export_rtdose, await dose.read(),
         pixel_size_mm=pixel_size_mm, patient_name=patient_name,
         patient_id=patient_id, plan_label=plan_label,
+        rtplan=await plan.read() if plan is not None else None, beam=beam,
     )
     return _file_response(data, "dose.dcm", "application/dicom")
 
@@ -73,6 +77,8 @@ async def export_sr(
     patient_name: str = Form(""),
     patient_id: str = Form(""),
     plan_label: str = Form(""),
+    plan: UploadFile | None = File(None, description="Optional DICOM RT Plan for beam geometry"),
+    beam: str = Form("", description="Beam name or number from the plan (default: first beam)"),
 ) -> Response:
     """Export a QA result to a DICOM Structured Report."""
     ref_bytes = await reference.read() if reference is not None else None
@@ -81,12 +87,14 @@ async def export_sr(
         criteria=criteria, threshold=threshold, pixel_size_mm=pixel_size_mm,
         method=method, film_type=film_type, patient_name=patient_name,
         patient_id=patient_id, plan_label=plan_label,
+        rtplan=await plan.read() if plan is not None else None, beam=beam,
     )
     return _file_response(data, "qa_sr.dcm", "application/dicom")
 
 
 @router.post("/report")
 async def report(
+    request: Request,
     measured: UploadFile = File(..., description="Measured dose (.npy)"),
     reference: UploadFile | None = File(None, description="Reference dose (.npy)"),
     title: str = Form("Film Dosimetry QA Report"),
@@ -100,8 +108,8 @@ async def report(
 ) -> Response:
     """Generate a PDF QA report."""
     ref_bytes = await reference.read() if reference is not None else None
-    data = _run(
-        services.build_report, await measured.read(), ref_bytes,
+    data = await run_limited(
+        request, _run, services.build_report, await measured.read(), ref_bytes,
         title=title, patient_id=patient_id, plan_name=plan_name,
         criteria=criteria, threshold=threshold, pixel_size_mm=pixel_size_mm,
     )
