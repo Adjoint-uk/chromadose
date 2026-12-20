@@ -144,3 +144,24 @@ def test_line_bounds():
         extract_line_profile(grid, (0, 0), (2, 3), n_points=1)
     line = extract_line_profile(grid, (0, 0), (2, 3), n_points=3)
     np.testing.assert_allclose(line.dose, [0, 5.5, 11])
+
+
+@pytest.mark.parametrize("size", [0.0, -1.0, float("nan"), float("inf")])
+def test_extractors_reject_bad_pixel_size(size: float) -> None:
+    dose = np.ones((5, 5))
+    with pytest.raises(ValueError, match="pixel_size_mm"):
+        extract_row_profile(dose, 1, pixel_size_mm=size)
+    with pytest.raises(ValueError, match="pixel_size_mm"):
+        extract_col_profile(dose, 1, pixel_size_mm=size)
+    with pytest.raises(ValueError, match="pixel_size_mm"):
+        extract_line_profile(dose, (0, 0), (4, 4), pixel_size_mm=size)
+
+
+def test_extractors_reject_non_2d_dose() -> None:
+    dose = np.ones(5)
+    with pytest.raises(ValueError, match="2-D"):
+        extract_row_profile(dose, 0)
+    with pytest.raises(ValueError, match="2-D"):
+        extract_col_profile(dose, 0)
+    with pytest.raises(ValueError, match="2-D"):
+        extract_line_profile(dose, (0, 0), (0, 4))
