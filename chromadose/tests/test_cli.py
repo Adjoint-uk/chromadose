@@ -440,3 +440,103 @@ class TestLateralCLI:
         with pytest.raises(SystemExit):
             main(["lateral-fit"])
         assert main(["lateral-fit", "--strips", str(p), "-o", str(tmp_path / "l.json")]) == 1
+
+
+_CAL_DOSES = [0.0, 0.5, 1.0, 2.0, 4.0, 7.0, 9.0]
+
+
+def _write_uniform_film(path: Path, dose: float, size: int = 8) -> None:
+    """Uniform synthetic film at one known dose."""
+    _write_synthetic_film(path, np.full((size, size), dose))
+
+
+def _calibrate_args(tmp: Path, out: Path) -> list[str]:
+    films = []
+    for d in _CAL_DOSES:
+        p = tmp / f"cal_{d}.tif"
+        _write_uniform_film(p, d)
+        films.append(str(p))
+    return ["calibrate", "--films", *films, "--doses", *(str(d) for d in _CAL_DOSES), "-o", str(out)]
+
+
+class TestCalibrateCLI:
+    def test_calibrate_writes_loadable_json(self, tmp_path: Path) -> None:
+        out = tmp_path / "cal.json"
+        assert main(_calibrate_args(tmp_path, out)) == 0
+        cal = Calibration.load(out)
+        assert cal.result.dose_range == (min(_CAL_DOSES), max(_CAL_DOSES))
+        np.testing.assert_allclose(cal.cal_data.doses, _CAL_DOSES)
+
+    def test_calibrate_count_mismatch_is_clean_error(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        film = tmp_path / "f.tif"
+        _write_uniform_film(film, 1.0)
+        out = tmp_path / "cal.json"
+        rc = main(["calibrate", "--films", str(film), "--doses", "1", "2", "-o", str(out)])
+        assert rc == 1
+        assert "1 films but 2 doses" in capsys.readouterr().err
+        assert not out.exists()
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=FileNotFoundError,
+        reason="calibrate with a missing film raises a traceback instead of a clean error",
+    )
+    def test_calibrate_missing_film_is_clean_error(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        rc = main(["calibrate", "--films", str(tmp_path / "missing.tif"), "--doses", "1",
+                   "-o", str(tmp_path / "cal.json")])
+        assert rc != 0
+        assert "missing.tif" in capsys.readouterr().err
+
+
+class TestSolveCLI:
+    def test_calibrate_then_solve(self, tmp_path: Path) -> None:
+        cal_path = tmp_path / "cal.json"
+        assert main(_calibrate_args(tmp_path, cal_path)) == 0
+
+        # Left half 2 Gy, right half 5 Gy, so there is a uniform region at a known dose.
+        doses = np.full((12, 12), 2.0)
+        doses[:, 6:] = 5.0
+        film = tmp_path / "film.tif"
+        _write_synthetic_film(film, doses)
+
+        out = tmp_path / "dose.npy"
+        assert main(["solve", "--film", str(film), "--cal", str(cal_path), "-o", str(out)]) == 0
+        assert out.exists()
+        dose = np.load(out)
+        assert dose.shape == (12, 12)
+        assert np.median(dose[:, :6]) == pytest.approx(2.0, rel=0.02)
+        assert np.median(dose[:, 6:]) == pytest.approx(5.0, rel=0.02)
+
+    def test_unknown_method_is_clean_error(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        cal_path = tmp_path / "cal.json"
+        _write_calibration(cal_path)
+        film = tmp_path / "film.tif"
+        _write_uniform_film(film, 2.0)
+        with pytest.raises(SystemExit) as excinfo:
+            main(["solve", "--film", str(film), "--cal", str(cal_path), "--method", "bogus",
+                  "-o", str(tmp_path / "dose.npy")])
+        assert excinfo.value.code != 0
+        err = capsys.readouterr().err
+        assert "invalid choice" in err
+        assert "Traceback" not in err
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=FileNotFoundError,
+        reason="solve with a missing film or calibration raises a traceback instead of a clean error",
+    )
+    def test_missing_input_is_clean_error(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        cal_path = tmp_path / "cal.json"
+        _write_calibration(cal_path)
+        rc = main(["solve", "--film", str(tmp_path / "missing.tif"), "--cal", str(cal_path),
+                   "-o", str(tmp_path / "dose.npy")])
+        assert rc != 0
+        assert "missing.tif" in capsys.readouterr().err

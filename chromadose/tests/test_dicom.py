@@ -177,3 +177,83 @@ class TestSaveDicomDose:
         assert float(ds.BeamLimitingDeviceAngle) == 45.0
         assert float(ds.PatientSupportAngle) == 15.0
         assert str(ds.BeamName) == "LLAT"
+
+
+@requires_pydicom
+class TestReferencedRTPlan:
+    def test_sequence_written(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "ref.dcm"
+        save_dicom_dose(np.ones((4, 4)), out, referenced_plan_sop_instance_uid="1.2.3.4")
+        ds = pydicom.dcmread(str(out))
+        item = ds.ReferencedRTPlanSequence[0]
+        assert item.ReferencedSOPInstanceUID == "1.2.3.4"
+        assert item.ReferencedSOPClassUID == "1.2.840.10008.5.1.4.1.1.481.5"
+
+    def test_no_warning_when_given(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            save_dicom_dose(
+                np.ones((4, 4)), tmp_path / "a.dcm", referenced_plan_sop_instance_uid="1.2.3"
+            )
+
+    def test_warns_when_required_and_missing(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "warn.dcm"
+        with pytest.warns(UserWarning, match="ReferencedRTPlanSequence"):
+            save_dicom_dose(np.ones((4, 4)), out)
+        assert "ReferencedRTPlanSequence" not in pydicom.dcmread(str(out))
+
+    def test_no_warning_for_non_requiring_type(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            save_dicom_dose(np.ones((4, 4)), tmp_path / "b.dcm", dose_summation_type="IMAGE")
+
+
+@requires_pydicom
+class TestDicomDoseConformance:
+    """Attribute-level check of RT Dose IOD required (type 1/2) attributes.
+
+    dciodvfy (dicom3tools) is not installed in CI, so required attributes are
+    asserted directly instead.
+    """
+
+    def test_required_attributes_present(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "dose.dcm"
+        dose = np.ones((3, 4, 5))
+        save_dicom_dose(dose, out, patient_name="Test", patient_id="X1")
+        ds = pydicom.dcmread(out)
+
+        assert ds.SOPClassUID == "1.2.840.10008.5.1.4.1.1.481.2"
+        assert ds.file_meta.MediaStorageSOPClassUID == ds.SOPClassUID
+        assert ds.Modality == "RTDOSE"
+        assert ds.SpecificCharacterSet == "ISO_IR 192"
+        for kw in (
+            "PatientName", "PatientID", "PatientBirthDate", "PatientSex",
+            "StudyInstanceUID", "StudyDate", "StudyTime", "ReferringPhysicianName",
+            "StudyID", "AccessionNumber", "SeriesInstanceUID", "SeriesNumber",
+            "FrameOfReferenceUID", "PositionReferenceIndicator", "Manufacturer",
+            "InstanceNumber", "ImagePositionPatient", "ImageOrientationPatient",
+            "PixelSpacing", "SliceThickness", "DoseUnits", "DoseType",
+            "DoseSummationType", "DoseGridScaling", "NumberOfFrames",
+            "GridFrameOffsetVector", "FrameIncrementPointer",
+        ):
+            assert kw in ds, kw
+        assert ds.DoseUnits == "GY"
+        assert ds.DoseType == "PHYSICAL"
+        assert len(ds.GridFrameOffsetVector) == int(ds.NumberOfFrames) == 3
+
+    def test_non_ascii_patient_name_roundtrip(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "dose.dcm"
+        save_dicom_dose(np.ones((4, 4)), out, patient_name="Müller^José")
+        assert str(pydicom.dcmread(out).PatientName) == "Müller^José"
