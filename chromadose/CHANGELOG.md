@@ -36,6 +36,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.
 
 ### Fixed
+- `resample_to_film` warns (`UserWarning`) with the number of film pixels that fall
+  outside the dose grid and are filled with 0 Gy, and raises `ValueError` for a
+  non-positive or non-finite `film_pixel_size_mm`, a non-positive `film_shape`
+  entry, or a `slice_index` out of range.
 - A missing `--lateral` correction file in `calibrate`, `solve` or `batch-qa` now
   exits 1 with `Error: <path> not found` instead of a traceback.
 
