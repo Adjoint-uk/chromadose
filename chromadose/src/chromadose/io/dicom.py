@@ -11,7 +11,9 @@ Requires the optional `pydicom` dependency:
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,12 @@ from chromadose.core.types import BeamGeometry
 
 # DICOM SOP Class UID for RT Dose Storage.
 _RT_DOSE_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.481.2"
+_RT_PLAN_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.481.5"
+# DoseSummationType values that make ReferencedRTPlanSequence required (Type 1C)
+# in the RT Dose module (PS3.3 C.8.8.3).
+_PLAN_REF_SUMMATION_TYPES = frozenset(
+    {"PLAN", "MULTI_PLAN", "FRACTION", "BEAM", "BRACHY", "CONTROL_POINT"}
+)
 
 
 @dataclass(frozen=True)
@@ -137,6 +145,8 @@ def save_dicom_dose(
     plan_label: str = "",
     dose_summation_type: str = "PLAN",
     geometry: BeamGeometry | None = None,
+    referenced_plan_sop_instance_uid: str | None = None,
+    referenced_plan_sop_class_uid: str = _RT_PLAN_SOP_CLASS_UID,
 ) -> None:
     """Write a dose distribution to a DICOM RT Dose file.
 
@@ -160,6 +170,14 @@ def save_dicom_dose(
             gantry / collimator / couch angles are written as standard DICOM
             angle attributes (a supplementary annotation — these belong to the
             RT Beam module, not the RT Dose IOD, but are widely readable).
+        referenced_plan_sop_instance_uid: SOP Instance UID of the RT Plan this
+            dose was computed for. When given, a ReferencedRTPlanSequence is
+            written. DICOM requires it for DoseSummationType PLAN, MULTI_PLAN,
+            FRACTION, BEAM, BRACHY and CONTROL_POINT; if one of those is used
+            (PLAN is the default) and no UID is given, a UserWarning is emitted
+            and the file is written without the sequence (not conformant).
+        referenced_plan_sop_class_uid: SOP Class UID of the referenced plan;
+            defaults to RT Plan Storage.
 
     Raises:
         ImportError: If pydicom is not installed.
@@ -206,17 +224,43 @@ def save_dicom_dose(
 
     ds = Dataset()
     ds.file_meta = file_meta
+    # UTF-8 so non-ASCII patient names / plan labels survive the round-trip.
+    ds.SpecificCharacterSet = "ISO_IR 192"
     ds.SOPClassUID = sop_class_uid
     ds.SOPInstanceUID = sop_instance_uid
 
-    # Patient / Study / Series
+    when = datetime.now()
+
+    # Patient module (Type 2 attributes must be present, may be empty)
     ds.PatientName = patient_name
     ds.PatientID = patient_id
+    ds.PatientBirthDate = ""
+    ds.PatientSex = ""
+
+    # General Study module
     ds.StudyInstanceUID = generate_uid()
+    ds.StudyDate = when.strftime("%Y%m%d")
+    ds.StudyTime = when.strftime("%H%M%S")
+    ds.ReferringPhysicianName = ""
+    ds.StudyID = ""
+    ds.AccessionNumber = ""
+
+    # General Series module
     ds.SeriesInstanceUID = generate_uid()
-    ds.FrameOfReferenceUID = generate_uid()
     ds.Modality = "RTDOSE"
+    ds.SeriesNumber = 1
+
+    # Frame of Reference module
+    ds.FrameOfReferenceUID = generate_uid()
+    ds.PositionReferenceIndicator = ""
+
+    # General Equipment module
     ds.Manufacturer = "chromadose"
+
+    # General Image / SOP common
+    ds.InstanceNumber = 1
+    ds.ContentDate = when.strftime("%Y%m%d")
+    ds.ContentTime = when.strftime("%H%M%S")
     if plan_label:
         ds.RTPlanLabel = plan_label
 
@@ -248,6 +292,19 @@ def save_dicom_dose(
     ds.DoseUnits = "GY"
     ds.DoseType = "PHYSICAL"
     ds.DoseSummationType = dose_summation_type
+    if referenced_plan_sop_instance_uid:
+        ref = Dataset()
+        ref.ReferencedSOPClassUID = UID(referenced_plan_sop_class_uid)
+        ref.ReferencedSOPInstanceUID = UID(referenced_plan_sop_instance_uid)
+        ds.ReferencedRTPlanSequence = [ref]
+    elif dose_summation_type in _PLAN_REF_SUMMATION_TYPES:
+        warnings.warn(
+            f"DoseSummationType {dose_summation_type!r} requires "
+            "ReferencedRTPlanSequence but no referenced_plan_sop_instance_uid "
+            "was given; the RT Dose file will not be DICOM-conformant.",
+            UserWarning,
+            stacklevel=2,
+        )
     ds.DoseGridScaling = dose_grid_scaling
     if n_slices > 1:
         ds.NumberOfFrames = n_slices
@@ -358,9 +415,9 @@ def resample_to_film(
 ) -> NDArray[np.floating]:
     """Resample an RT Dose slice to match a film's pixel grid.
 
+    This discards origin_mm and assumes the grids are centered on each other.
     Uses bilinear interpolation to resample the TPS dose grid onto the
-    film measurement grid. Assumes the dose and film are already aligned
-    (centered on each other).
+    film measurement grid.
 
     Parameters:
         rt_dose: The RT Dose object.
@@ -371,7 +428,17 @@ def resample_to_film(
     Returns:
         2D dose array resampled to the film grid, shape (H, W).
     """
+    import warnings
+
     from scipy.interpolate import RegularGridInterpolator
+
+    if any(rt_dose.origin_mm[:2]):
+        warnings.warn(
+            "Discarding in-plane origin_mm. Dose and film grids are assumed "
+            "centered on each other. Verify alignment before comparing doses.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     dose_2d = rt_dose.slice_2d(slice_index)
     dH, dW = dose_2d.shape
