@@ -54,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.
 
 ### Fixed
+- `Calibration.from_arrays` validates doses and pixel values before sorting, so
+  errors name the caller's index and value; mismatched array lengths now raise a
+  `ValueError` naming the lengths instead of a numpy error.
 - `resample_to_film` warns (`UserWarning`) with the number of film pixels that fall
   outside the dose grid and are filled with 0 Gy, and raises `ValueError` for a
   non-positive or non-finite `film_pixel_size_mm`, a non-positive `film_shape`

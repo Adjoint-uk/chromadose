@@ -47,6 +47,22 @@ class FilmScan:
         return 25.4 / self.dpi
 
 
+def check_doses(doses: NDArray[np.floating]) -> None:
+    """Raise ValueError naming the first dose that is not finite and >= 0."""
+    bad = np.flatnonzero(~np.isfinite(doses) | (doses < 0))
+    if bad.size:
+        i = int(bad[0])
+        raise ValueError(f"doses must be finite and non-negative; got {doses[i]!r} at index {i}")
+
+
+def check_finite_rows(name: str, arr: NDArray[np.floating]) -> None:
+    """Raise ValueError naming the first non-finite value of a (rows, channels) array."""
+    bad = np.argwhere(~np.isfinite(arr))
+    if bad.size:
+        row, chan = (int(v) for v in bad[0])
+        raise ValueError(f"{name} must be finite; got {arr[row, chan]!r} at row {row}, channel {chan}")
+
+
 @dataclass(frozen=True)
 class CalibrationData:
     """Data extracted from calibration films.
@@ -76,21 +92,10 @@ class CalibrationData:
                 f"pre_irrad shape {self.pre_irrad.shape} must match "
                 f"pixel_values shape {self.pixel_values.shape}"
             )
-        bad_doses = np.flatnonzero(~np.isfinite(self.doses) | (self.doses < 0))
-        if bad_doses.size:
-            i = int(bad_doses[0])
-            raise ValueError(
-                f"doses must be finite and non-negative; got {self.doses[i]!r} at index {i}"
-            )
-        for name, arr in (("pixel_values", self.pixel_values), ("pre_irrad", self.pre_irrad)):
-            if arr is None:
-                continue
-            bad = np.argwhere(~np.isfinite(arr))
-            if bad.size:
-                row, chan = (int(v) for v in bad[0])
-                raise ValueError(
-                    f"{name} must be finite; got {arr[row, chan]!r} at row {row}, channel {chan}"
-                )
+        check_doses(self.doses)
+        check_finite_rows("pixel_values", self.pixel_values)
+        if self.pre_irrad is not None:
+            check_finite_rows("pre_irrad", self.pre_irrad)
 
     @property
     def n_doses(self) -> int:
