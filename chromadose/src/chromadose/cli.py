@@ -666,10 +666,23 @@ def _geometry_from_rtplan(path: str | None) -> BeamGeometry | None:
 
 def _cmd_export_dicom(args: argparse.Namespace) -> int:
     """Run the export-dicom command."""
-    from chromadose.io.dicom import save_dicom_dose
+    from chromadose.io.dicom import (
+        _RT_PLAN_SOP_CLASS_UID,
+        load_rt_plan_reference,
+        save_dicom_dose,
+    )
 
     dose = np.load(args.dose)
     px = _pixel_size(args)
+    geometry = _geometry_from_rtplan(args.rtplan)
+    class_uid: str = _RT_PLAN_SOP_CLASS_UID
+    instance_uid: str | None = None
+    if args.rtplan:
+        try:
+            class_uid, instance_uid = load_rt_plan_reference(args.rtplan)
+        except Exception as exc:  # noqa: BLE001 — surface a clean CLI error, not a traceback
+            print(f"Error loading RT Plan '{args.rtplan}': {exc}", file=sys.stderr)
+            sys.exit(1)
     save_dicom_dose(
         dose,
         args.output,
@@ -677,7 +690,9 @@ def _cmd_export_dicom(args: argparse.Namespace) -> int:
         patient_name=args.patient,
         patient_id=args.patient_id,
         plan_label=args.plan,
-        geometry=_geometry_from_rtplan(args.rtplan),
+        geometry=geometry,
+        referenced_plan_sop_instance_uid=instance_uid,
+        referenced_plan_sop_class_uid=class_uid,
     )
     print(f"RT Dose saved to {args.output}")
     print(f"  Shape: {dose.shape}")
