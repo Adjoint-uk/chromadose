@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `load_rt_plan_reference(path)` returns the (SOPClassUID, SOPInstanceUID) of an
+  RT Plan file. `chromadose export-dicom --rtplan plan.dcm` now uses it to write
+  `ReferencedRTPlanSequence`, so the RT Dose file is DICOM-conformant and no
+  longer raises the non-conformance warning. A bad plan file exits with a
+  message (code 1).
 - `chromadose solve --method multigaussian|ann --cal <file>` loads the method's
   own calibration JSON (checked against its `type` field; a mismatch exits 2)
   and solves with it. `batch-qa` and the other methods are unchanged.

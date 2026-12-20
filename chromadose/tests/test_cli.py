@@ -257,6 +257,54 @@ class TestCLI:
             assert rt.pixel_spacing_mm == (0.353, 0.353)
 
     @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
+    def test_export_dicom_with_rtplan_references_plan(self) -> None:
+        """export-dicom --rtplan writes ReferencedRTPlanSequence and warns of nothing."""
+        import warnings
+
+        import pydicom
+
+        from .test_geometry import _write_rtplan
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            dose_path = str(tmp / "dose.npy")
+            plan_path = tmp / "plan.dcm"
+            out_path = str(tmp / "dose.dcm")
+
+            np.save(dose_path, np.ones((20, 20)))
+            _write_rtplan(plan_path, [
+                {"number": 1, "name": "AP", "gantry": 0.0, "collimator": 0.0, "couch": 0.0},
+            ])
+
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", UserWarning)
+                result = main([
+                    "export-dicom", "--dose", dose_path, "--pixel-size", "0.353",
+                    "--rtplan", str(plan_path), "-o", out_path,
+                ])
+            assert result == 0
+
+            plan_uid = pydicom.dcmread(str(plan_path)).SOPInstanceUID
+            ref = pydicom.dcmread(out_path).ReferencedRTPlanSequence[0]
+            assert ref.ReferencedSOPInstanceUID == plan_uid
+
+    @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
+    def test_export_dicom_bad_rtplan_exits_cleanly(self) -> None:
+        """A missing/invalid --rtplan exits non-zero for export-dicom too."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            dose_path = str(tmp / "dose.npy")
+            np.save(dose_path, np.ones((10, 10)))
+
+            with pytest.raises(SystemExit) as excinfo:
+                main([
+                    "export-dicom", "--dose", dose_path,
+                    "--rtplan", str(tmp / "missing.dcm"),
+                    "-o", str(tmp / "dose.dcm"),
+                ])
+            assert excinfo.value.code == 1
+
+    @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
     def test_export_sr_command(self) -> None:
         """export-sr should write a readable DICOM SR with the gamma metrics."""
         from chromadose.io.dicom_sr import read_dicom_sr

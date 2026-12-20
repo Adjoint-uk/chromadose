@@ -367,6 +367,43 @@ def _angle(dataset: Any, name: str) -> float:
     return value % 360.0 if value is not None else 0.0
 
 
+def load_rt_plan_reference(path: str | Path) -> tuple[str, str]:
+    """Read the SOP Class and SOP Instance UIDs of a DICOM RT Plan file.
+
+    These identify the plan in the ReferencedRTPlanSequence of an RT Dose object
+    (DICOM PS3.3 C.8.8.3, RT Dose module), which :func:`save_dicom_dose`
+    requires for DoseSummationType PLAN.
+
+    Parameters:
+        path: Path to a DICOM RT Plan file.
+
+    Returns:
+        (SOPClassUID, SOPInstanceUID) of the plan.
+
+    Raises:
+        ImportError: If pydicom is not installed.
+        ValueError: If the file has no BeamSequence (not an RT Plan) or no
+            SOPInstanceUID.
+    """
+    try:
+        import pydicom
+    except ImportError:
+        raise ImportError(
+            "pydicom is required for DICOM import. "
+            "Install with: pip install chromadose[dicom]"
+        )
+
+    ds = pydicom.dcmread(str(Path(path)), stop_before_pixels=True)
+    if not hasattr(ds, "BeamSequence"):
+        raise ValueError(f"File has no BeamSequence (not an RT Plan?): {path}")
+
+    instance_uid = _dicom_value(ds, "SOPInstanceUID")
+    if not instance_uid:
+        raise ValueError(f"RT Plan has no SOPInstanceUID: {path}")
+    class_uid = _dicom_value(ds, "SOPClassUID") or _RT_PLAN_SOP_CLASS_UID
+    return str(class_uid), str(instance_uid)
+
+
 def load_beam_geometry(
     path: str | Path, include_setup: bool = False
 ) -> list[BeamGeometry]:

@@ -317,6 +317,31 @@ class TestReferencedRTPlan:
 
 
 @requires_pydicom
+class TestLoadRTPlanReference:
+    def test_returns_class_and_instance_uids(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        from chromadose.io.dicom import load_rt_plan_reference
+
+        from .test_geometry import _write_rtplan
+
+        plan = tmp_path / "plan.dcm"
+        _write_rtplan(plan, [{"number": 1, "name": "AP", "gantry": 0.0, "collimator": 0.0, "couch": 0.0}])
+        ds = pydicom.dcmread(str(plan))
+        class_uid, instance_uid = load_rt_plan_reference(plan)
+        assert class_uid == "1.2.840.10008.5.1.4.1.1.481.5"
+        assert instance_uid == ds.SOPInstanceUID
+
+    def test_non_plan_raises(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        from chromadose.io.dicom import load_rt_plan_reference
+
+        dose_file = tmp_path / "dose.dcm"
+        save_dicom_dose(np.ones((4, 4)), dose_file, referenced_plan_sop_instance_uid="1.2.3")
+        with pytest.raises(ValueError, match="not an RT Plan"):
+            load_rt_plan_reference(dose_file)
+
+
+@requires_pydicom
 class TestDicomDoseConformance:
     """Attribute-level check of RT Dose IOD required (type 1/2) attributes.
 
