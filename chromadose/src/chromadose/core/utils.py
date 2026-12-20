@@ -25,6 +25,9 @@ def roi_mean(
     Returns:
         Mean pixel value within the ROI.
     """
+    rows, cols = channel.shape
+    if not (0 <= x < x + width <= cols and 0 <= y < y + height <= rows):
+        raise ValueError(f"Invalid ROI {(x, y, width, height)} for channel shape {channel.shape}")
     roi = channel[y : y + height, x : x + width]
     return float(np.mean(roi))
 
@@ -48,7 +51,10 @@ def extract_roi_values(
     """
     values = np.zeros((len(rois), 3))
     for i, (x, y, w, h) in enumerate(rois):
-        values[i, 0] = roi_mean(red, x, y, w, h)
-        values[i, 1] = roi_mean(green, x, y, w, h)
-        values[i, 2] = roi_mean(blue, x, y, w, h)
+        try:
+            values[i, 0] = roi_mean(red, x, y, w, h)
+            values[i, 1] = roi_mean(green, x, y, w, h)
+            values[i, 2] = roi_mean(blue, x, y, w, h)
+        except ValueError as exc:
+            raise ValueError(f"ROI {i}: {exc}") from exc
     return values
