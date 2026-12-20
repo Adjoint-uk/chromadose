@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Warn when film resampling discards the in-plane dose origin.
 - Validate gamma inputs and preserve fractional criteria.
+- Reject out-of-bounds dose profiles.
+
+### Deprecated
+- `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.
 
 ## [0.10.0] — 2026-12-11
 

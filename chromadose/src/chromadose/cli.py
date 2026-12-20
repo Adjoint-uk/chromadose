@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     cal_parser.add_argument("--films", nargs="+", required=True, help="TIFF files for calibration")
     cal_parser.add_argument("--doses", nargs="+", type=float, required=True, help="Known doses in Gy")
     cal_parser.add_argument("-o", "--output", default="calibration.json", help="Output calibration file")
-    cal_parser.add_argument("--dpi", type=float, default=72.0, help="Scanner DPI")
+    cal_parser.add_argument("--dpi", type=float, default=None, help="Deprecated: ignored, will be removed in 1.0")
     _add_lateral_args(cal_parser)
 
     # --- solve ---
@@ -219,6 +219,10 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
 
     if _missing_input(*args.films):
         return 1
+
+    if args.dpi is not None:
+        print("Warning: --dpi is ignored and will be removed in 1.0", file=sys.stderr)
+
     films = [_apply_lateral(load_tiff(f), args) for f in args.films]
     doses = np.array(args.doses)
 

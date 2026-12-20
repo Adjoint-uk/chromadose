@@ -642,3 +642,37 @@ class TestSolveMethodCalibrations:
                    "--method", "ann", "-o", str(tmp_path / "d.npy")])
         assert rc == 2
         assert "rational-function" in capsys.readouterr().err
+
+
+class TestCalibrateDpiDeprecation:
+    """calibrate --dpi is accepted but ignored, with a deprecation warning on stderr."""
+
+    @staticmethod
+    def _films(tmp: Path) -> tuple[list[str], list[float]]:
+        doses = [0.0, 0.5, 1.0, 2.0, 4.0, 7.0, 9.0]
+        paths = []
+        for i, d in enumerate(doses):
+            fp = tmp / f"cal{i}.tif"
+            _write_synthetic_film(fp, np.full((12, 12), d))
+            paths.append(str(fp))
+        return paths, doses
+
+    def test_dpi_warns_once(self, capsys) -> None:  # type: ignore[no-untyped-def]
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            films, doses = self._films(tmp)
+            out = tmp / "cal.json"
+            args = ["calibrate", "--films", *films, "--doses", *map(str, doses), "-o", str(out)]
+            assert main([*args, "--dpi", "150"]) == 0
+            assert out.exists()
+            err = capsys.readouterr().err
+            assert err.count("--dpi is ignored and will be removed in 1.0") == 1
+
+    def test_no_dpi_no_warning(self, capsys) -> None:  # type: ignore[no-untyped-def]
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            films, doses = self._films(tmp)
+            out = tmp / "cal.json"
+            args = ["calibrate", "--films", *films, "--doses", *map(str, doses), "-o", str(out)]
+            assert main(args) == 0
+            assert "--dpi" not in capsys.readouterr().err
