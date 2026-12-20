@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `make_solver(method, calibration=None)` returns a ready solver instance for
+  all six methods; `ann` and `multigaussian` take their calibration object and
+  raise `TypeError` if it is missing or of the wrong type. `get_solver` is
+  unchanged.
+
 ### Changed
 - Warn when film resampling discards the in-plane dose origin.
 
