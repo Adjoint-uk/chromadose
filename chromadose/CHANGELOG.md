@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
+  coordinates: the dose axes come from the RT Dose `ImagePositionPatient`
+  (centre of the first voxel, DICOM PS3.3 C.7.6.2.1.1) and the film axes from
+  the patient (x, y) of the first film pixel, with columns along x and rows
+  along y. Default (None) is unchanged, centred with the origin warning.
+  `chromadose batch-qa --film-origin-mm X Y` passes it for DICOM references
+  (ignored with a note for a `.npy` reference).
 - `load_rt_plan_reference(path)` returns the (SOPClassUID, SOPInstanceUID) of an
   RT Plan file. `chromadose export-dicom --rtplan plan.dcm` now uses it to write
   `ReferencedRTPlanSequence`, so the RT Dose file is DICOM-conformant and no

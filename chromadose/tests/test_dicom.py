@@ -401,3 +401,69 @@ def test_discarded_origin(origin):
     with pytest.warns(UserWarning, match="origin_mm"):
         np.testing.assert_array_equal(sample(origin), expected)
     np.testing.assert_array_equal(expected, grid[0])
+
+
+def _block_dose():
+    """40x60 dose plane (1 mm), origin (100, -50) mm, 5x5 block of 10 Gy.
+
+    Block covers rows 12..16, cols 30..34, so its centre is at patient
+    x = 100 + 32 = 132 mm, y = -50 + 14 = -36 mm (DICOM PS3.3 C.7.6.2.1.1:
+    ImagePositionPatient is the centre of the first voxel).
+    """
+    grid = np.zeros((1, 40, 60))
+    grid[0, 12:17, 30:35] = 10.0
+    return RTDose(dose=grid, pixel_spacing_mm=(1.0, 1.0), origin_mm=(100.0, -50.0, 0.0))
+
+
+def _centroid(a):
+    rr, cc = np.indices(a.shape)
+    return (rr * a).sum() / a.sum(), (cc * a).sum() / a.sum()
+
+
+def test_film_origin_places_feature():
+    import warnings
+
+    rt = _block_dose()
+    # Film pixel (0, 0) centre at patient (120, -40) mm, 0.5 mm pixels.
+    # Block centre (132, -36) -> col (132-120)/0.5 = 24, row (-36+40)/0.5 = 8.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no origin-discarded warning
+        out = resample_to_film(rt, (30, 40), 0.5, film_origin_mm=(120.0, -40.0))
+    r, c = _centroid(out)
+    assert abs(r - 8.0) < 0.5
+    assert abs(c - 24.0) < 0.5
+
+    # Shifting the film origin by +2 mm in x and -1 mm in y moves the block
+    # by -4 columns and +2 rows.
+    out2 = resample_to_film(rt, (30, 40), 0.5, film_origin_mm=(122.0, -41.0))
+    r2, c2 = _centroid(out2)
+    assert abs((c2 - c) - (-4.0)) < 0.5
+    assert abs((r2 - r) - 2.0) < 0.5
+
+
+def test_film_origin_none_unchanged_and_warns():
+    rt = _block_dose()
+    with pytest.warns(UserWarning, match="origin_mm"):
+        a = resample_to_film(rt, (20, 20), 1.0)
+    rt0 = RTDose(dose=rt.dose, pixel_spacing_mm=(1.0, 1.0), origin_mm=(0.0, 0.0, 0.0))
+    np.testing.assert_array_equal(a, resample_to_film(rt0, (20, 20), 1.0))
+
+
+def test_film_origin_outside_dose_warns_and_validates():
+    rt = _block_dose()
+    with pytest.warns(UserWarning, match="outside the dose grid"):
+        resample_to_film(rt, (10, 10), 1.0, film_origin_mm=(0.0, 0.0))
+    with pytest.raises(ValueError, match="film_origin_mm"):
+        resample_to_film(rt, (10, 10), 1.0, film_origin_mm=(float("nan"), 0.0))
+
+
+def test_film_origin_anisotropic_spacing_row_is_y_col_is_x():
+    """PixelSpacing is [row (y), column (x)]; a swap would misplace the feature."""
+    grid = np.zeros((1, 20, 30))
+    grid[0, 10, 24] = 7.0  # row 10 -> y = 10*2 = 20 mm; col 24 -> x = 24*0.5 = 12 mm
+    rt = RTDose(dose=grid, pixel_spacing_mm=(2.0, 0.5), origin_mm=(100.0, -50.0, 0.0))
+    # feature at patient (x=112, y=-30); film origin (107, -35) at 1 mm -> row 5, col 5
+    out = resample_to_film(rt, (11, 7), 1.0, film_origin_mm=(107.0, -35.0))
+    r, c = np.unravel_index(np.argmax(out), out.shape)
+    assert (r, c) == (5, 5)
+    assert out[r, c] == pytest.approx(7.0)

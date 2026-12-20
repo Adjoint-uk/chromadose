@@ -469,18 +469,35 @@ def resample_to_film(
     film_shape: tuple[int, int],
     film_pixel_size_mm: float,
     slice_index: int = 0,
+    film_origin_mm: tuple[float, float] | None = None,
 ) -> NDArray[np.floating]:
     """Resample an RT Dose slice to match a film's pixel grid.
 
-    This discards origin_mm and assumes the grids are centered on each other.
-    Uses bilinear interpolation to resample the TPS dose grid onto the
-    film measurement grid.
+    By default this discards origin_mm and assumes the grids are centered on
+    each other. Pass ``film_origin_mm`` to place the film in patient
+    coordinates instead. Uses bilinear interpolation to resample the TPS dose
+    grid onto the film measurement grid.
+
+    Coordinate convention (DICOM PS3.3 C.7.6.2.1.1 and C.7.6.2.1.2): the
+    ImagePositionPatient (``rt_dose.origin_mm``) is the (x, y, z) position in
+    mm of the centre of the first voxel transmitted (row 0, column 0).
+    PixelSpacing is (row spacing, column spacing), i.e. the distance between
+    adjacent rows (along y) and between adjacent columns (along x).
+    ``save_dicom_dose`` writes ImageOrientationPatient = [1, 0, 0, 0, 1, 0],
+    and this function assumes the same axial orientation: columns run along
+    +x and rows along +y. Rotations and other orientations are not handled.
 
     Parameters:
         rt_dose: The RT Dose object.
         film_shape: (H, W) of the film in pixels.
         film_pixel_size_mm: Film pixel size in mm.
         slice_index: Which slice of the dose volume to use.
+        film_origin_mm: Optional patient-coordinate (x, y) in mm of the
+            centre of the film's first pixel (row 0, col 0). When given, the
+            dose axes are ``rt_dose.origin_mm[:2]`` plus index times spacing,
+            the film axes are ``film_origin_mm`` plus index times
+            ``film_pixel_size_mm``, and the origin-discarded warning is not
+            emitted. When None (default), both grids are centred on each other.
 
     Returns:
         2D dose array resampled to the film grid, shape (H, W).
@@ -501,7 +518,13 @@ def resample_to_film(
             f"0 to {rt_dose.n_slices - 1}"
         )
 
-    if any(rt_dose.origin_mm[:2]):
+    if film_origin_mm is not None:
+        if len(film_origin_mm) != 2 or not all(np.isfinite(film_origin_mm)):
+            raise ValueError(
+                f"film_origin_mm must be two finite numbers (x, y), got {film_origin_mm}"
+            )
+
+    if film_origin_mm is None and any(rt_dose.origin_mm[:2]):
         warnings.warn(
             "Discarding in-plane origin_mm. Dose and film grids are assumed "
             "centered on each other. Verify alignment before comparing doses.",
@@ -513,24 +536,31 @@ def resample_to_film(
     dH, dW = dose_2d.shape
     row_sp, col_sp = rt_dose.pixel_spacing_mm
 
-    # Build coordinate axes for the dose grid (centered)
+    fH, fW = film_shape
     dose_rows = np.arange(dH) * row_sp
     dose_cols = np.arange(dW) * col_sp
-    dose_rows -= dose_rows.mean()
-    dose_cols -= dose_cols.mean()
-
-    # Build coordinate axes for the film grid (centered)
-    fH, fW = film_shape
     film_rows = np.arange(fH) * film_pixel_size_mm
     film_cols = np.arange(fW) * film_pixel_size_mm
-    film_rows -= film_rows.mean()
-    film_cols -= film_cols.mean()
+    if film_origin_mm is None:
+        # Centre both grids on their own means (origin discarded)
+        dose_rows -= dose_rows.mean()
+        dose_cols -= dose_cols.mean()
+        film_rows -= film_rows.mean()
+        film_cols -= film_cols.mean()
+    else:
+        # Patient coordinates: rows along y, columns along x (see docstring)
+        dose_cols += rt_dose.origin_mm[0]
+        dose_rows += rt_dose.origin_mm[1]
+        film_cols += film_origin_mm[0]
+        film_rows += film_origin_mm[1]
 
     # Film pixels outside the dose grid are filled with 0 Gy; tell the user.
-    # Extents are (n - 1) * spacing, so grids are centred and compared by half-extent.
     tol = 1e-9
-    outside = (np.abs(film_rows)[:, None] > dose_rows.max() + tol) | (
-        np.abs(film_cols)[None, :] > dose_cols.max() + tol
+    outside = (
+        (film_rows[:, None] < dose_rows.min() - tol)
+        | (film_rows[:, None] > dose_rows.max() + tol)
+        | (film_cols[None, :] < dose_cols.min() - tol)
+        | (film_cols[None, :] > dose_cols.max() + tol)
     )
     n_outside = int(outside.sum())
     if n_outside:
