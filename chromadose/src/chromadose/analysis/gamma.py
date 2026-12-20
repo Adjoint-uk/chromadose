@@ -77,6 +77,18 @@ def gamma_2d(
     Returns:
         GammaResult with gamma map and pass rate.
     """
+    for name, value in (
+        ("dose_criteria", dose_criteria),
+        ("distance_criteria_mm", distance_criteria_mm),
+        ("pixel_size_mm", pixel_size_mm),
+    ):
+        if not np.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be finite and positive")
+    if not 0 <= dose_threshold_pct <= 100:
+        raise ValueError("dose_threshold_pct must be between 0 and 100")
+    for name, grid in (("reference", reference), ("evaluated", evaluated)):
+        if grid.ndim != 2:
+            raise ValueError(f"{name} must be 2D")
     if reference.shape != evaluated.shape:
         raise ValueError(
             f"Shape mismatch: reference {reference.shape} vs evaluated {evaluated.shape}"
@@ -169,7 +181,7 @@ def gamma_2d(
     points_passed = int(np.sum(valid <= 1.0))
     pass_rate = points_passed / points_evaluated if points_evaluated > 0 else 0.0
 
-    criteria_str = f"{dose_criteria:.0f}%/{distance_criteria_mm:.0f}mm"
+    criteria_str = f"{dose_criteria:g}%/{distance_criteria_mm:g}mm"
     if dose_criteria_is_global:
         criteria_str += " global"
     else:
