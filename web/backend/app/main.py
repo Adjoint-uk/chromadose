@@ -14,8 +14,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.concurrency import ConcurrencyLimiter
 from app.limits import UploadLimitMiddleware
 from app.routers import dicom_io, dosimetry, health
+from app.security_headers import SecurityHeadersMiddleware
 
 # web/backend/app/main.py -> web/frontend. Override with CHROMADOSE_FRONTEND_DIR
 # (the Docker image does, because the package is installed into site-packages).
@@ -35,19 +37,35 @@ def create_app() -> FastAPI:
         description="HTTP API over the chromadose radiochromic-film dosimetry library.",
     )
 
-    # CORS: comma-separated origins via CHROMADOSE_CORS_ORIGINS, default "*" for
-    # local development. Set an explicit allow-list in production.
-    origins = os.environ.get("CHROMADOSE_CORS_ORIGINS", "*").split(",")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[o.strip() for o in origins if o.strip()],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    # Limit on concurrent CPU-heavy requests (see app/concurrency.py).
+    app.state.limiter = ConcurrencyLimiter()
+
+    # CORS: off by default (the backend serves the UI itself, so same-origin is
+    # enough). Set CHROMADOSE_CORS_ORIGINS to a comma-separated allow-list to
+    # let other origins call the API.
+    origins = [
+        o.strip() for o in os.environ.get("CHROMADOSE_CORS_ORIGINS", "").split(",") if o.strip()
+    ]
+    if origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=origins,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     # Cap request bodies (CHROMADOSE_MAX_UPLOAD_MB). Added last so it runs
     # first, before anything reads the body.
     app.add_middleware(UploadLimitMiddleware)
+
+    # Security headers (CSP etc.) on every response. Added last so it is the
+    # outermost layer and also covers 413s and other middleware responses.
+    docs_paths = [
+        p
+        for p in (app.docs_url, app.redoc_url, app.swagger_ui_oauth2_redirect_url)
+        if p is not None
+    ]
+    app.add_middleware(SecurityHeadersMiddleware, docs_paths=docs_paths)
 
     app.include_router(health.router)
     app.include_router(dosimetry.router)
