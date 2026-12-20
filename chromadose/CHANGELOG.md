@@ -8,11 +8,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
+  coordinates: the dose axes come from the RT Dose `ImagePositionPatient`
+  (centre of the first voxel, DICOM PS3.3 C.7.6.2.1.1) and the film axes from
+  the patient (x, y) of the first film pixel, with columns along x and rows
+  along y. Default (None) is unchanged, centred with the origin warning.
+  `chromadose batch-qa --film-origin-mm X Y` passes it for DICOM references
+  (ignored with a note for a `.npy` reference).
 - `load_rt_plan_reference(path)` returns the (SOPClassUID, SOPInstanceUID) of an
   RT Plan file. `chromadose export-dicom --rtplan plan.dcm` now uses it to write
   `ReferencedRTPlanSequence`, so the RT Dose file is DICOM-conformant and no
   longer raises the non-conformance warning. A bad plan file exits with a
   message (code 1).
+- Web `POST /api/export/rtdose` with an uploaded RT Plan now writes
+  `ReferencedRTPlanSequence` (via `load_rt_plan_reference`); an unreadable plan
+  returns 422. Without a plan the export is unchanged.
 - `chromadose solve --method multigaussian|ann --cal <file>` loads the method's
   own calibration JSON (checked against its `type` field; a mismatch exits 2)
   and solves with it. `batch-qa` and the other methods are unchanged.
@@ -44,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.
 
 ### Fixed
+- `Calibration.from_arrays` validates doses and pixel values before sorting, so
+  errors name the caller's index and value; mismatched array lengths now raise a
+  `ValueError` naming the lengths instead of a numpy error.
 - Web API: a non-DICOM RT Plan upload to the SR (or RT Dose) export endpoint now
   returns 422 naming the RT Plan instead of 500; the check lives in `_select_geometry`.
 - `resample_to_film` warns (`UserWarning`) with the number of film pixels that fall

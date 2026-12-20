@@ -12,7 +12,13 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 from chromadose.calibration.curves import fit_all_channels, rational_function
-from chromadose.core.types import CalibrationData, CalibrationResult, FitParams
+from chromadose.core.types import (
+    CalibrationData,
+    CalibrationResult,
+    FitParams,
+    check_doses,
+    check_finite_rows,
+)
 
 
 class Calibration:
@@ -57,11 +63,17 @@ class Calibration:
             blue_pixels: Mean blue channel pixel values (0-1 normalized).
         """
         doses_arr = np.asarray(doses, dtype=np.float64)
-        pixels = np.column_stack([
-            np.asarray(red_pixels, dtype=np.float64),
-            np.asarray(green_pixels, dtype=np.float64),
-            np.asarray(blue_pixels, dtype=np.float64),
-        ])
+        channels = [np.asarray(p, dtype=np.float64) for p in (red_pixels, green_pixels, blue_pixels)]
+        if any(c.shape != doses_arr.shape for c in channels):
+            raise ValueError(
+                f"doses has {doses_arr.size} entries but red_pixels, green_pixels, "
+                f"blue_pixels have {channels[0].size}, {channels[1].size}, {channels[2].size}"
+            )
+        pixels = np.column_stack(channels)
+
+        # Validate the caller's raw inputs before sorting so errors name the caller's index
+        check_doses(doses_arr)
+        check_finite_rows("pixel_values", pixels)
 
         # Sort by dose (low to high)
         sort_idx = np.argsort(doses_arr)
