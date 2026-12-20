@@ -3,6 +3,7 @@
 import warnings
 
 import numpy as np
+import pytest
 
 from chromadose.core.types import CalibrationResult, FilmScan
 from chromadose.methods.micke import MickeSolver
@@ -127,3 +128,13 @@ class TestMickeNonuniformityCorrection:
         film = FilmScan(red=KNOWN_RED.pixel(d), green=KNOWN_GREEN.pixel(d), blue=KNOWN_BLUE.pixel(d))
         result = MickeSolver().solve(film, synthetic_cal_result)
         assert result.metadata["out_of_range"].tolist() == [[False, True]]
+
+
+class TestNIterationsValidation:
+    @pytest.mark.parametrize("bad", [0, -1, 2.5, True])
+    def test_rejects_invalid_n_iterations(self, bad: object) -> None:
+        with pytest.raises(ValueError, match="n_iterations"):
+            MickeSolver(n_iterations=bad)  # type: ignore[arg-type]
+
+    def test_accepts_valid_n_iterations(self) -> None:
+        assert MickeSolver(n_iterations=1).n_iterations == 1

@@ -161,3 +161,16 @@ def test_cli_lists_new_methods() -> None:
 
     assert "weighted" in cli._CLI_METHODS
     assert "smoothed" in cli._CLI_METHODS
+
+
+@pytest.mark.parametrize("bad", [0, -3, 1.5, True])
+def test_weighted_solvers_reject_invalid_n_iterations(bad: object) -> None:
+    with pytest.raises(ValueError, match="n_iterations"):
+        WeightedSolver(n_iterations=bad)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="n_iterations"):
+        SmoothedPerturbationSolver(n_iterations=bad)  # type: ignore[arg-type]
+
+
+def test_weighted_solvers_accept_valid_n_iterations() -> None:
+    assert WeightedSolver(n_iterations=3).n_iterations == 3
+    assert SmoothedPerturbationSolver(n_iterations=3).n_iterations == 3

@@ -6,6 +6,14 @@ import numpy as np
 from numpy.typing import NDArray
 
 
+def check_n_iterations(n_iterations: int) -> None:
+    """Raise ``ValueError`` unless ``n_iterations`` is an integer >= 1."""
+    if isinstance(n_iterations, bool) or not isinstance(n_iterations, (int, np.integer)):
+        raise ValueError(f"n_iterations must be an integer, got {n_iterations!r}")
+    if n_iterations < 1:
+        raise ValueError(f"n_iterations must be >= 1, got {n_iterations}")
+
+
 def roi_mean(
     channel: NDArray[np.floating],
     x: int,

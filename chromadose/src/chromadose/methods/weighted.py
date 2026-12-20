@@ -52,6 +52,7 @@ from numpy.typing import NDArray
 from scipy.ndimage import gaussian_filter
 
 from chromadose.core.types import CalibrationResult, DoseMap, FilmScan, FitParams
+from chromadose.core.utils import check_n_iterations
 
 # Pixel values are floored here before taking logs.
 _MIN_PIXEL = 1e-6
@@ -157,6 +158,7 @@ def fit_dose_and_perturbation(
         lam = 1.0 / perturbation_sd**2
         k = sw / (lam + sw)
 
+    check_n_iterations(n_iterations)
     lo, hi = dose_bounds
     if dose_start is None:
         dose = np.clip(params[0].dose(x[0]), lo, hi)
@@ -242,6 +244,7 @@ class WeightedSolver:
             raise ValueError("perturbation_sd must be >= 0 (inf for a free perturbation)")
         self.noise = noise
         self.perturbation_sd = perturbation_sd
+        check_n_iterations(n_iterations)
         self.n_iterations = n_iterations
 
     def solve(self, film: FilmScan, calibration: CalibrationResult) -> DoseMap:
@@ -308,6 +311,7 @@ class SmoothedPerturbationSolver:
             raise ValueError("smoothing_mm must be positive")
         self.smoothing_mm = smoothing_mm
         self.noise = noise
+        check_n_iterations(n_iterations)
         self.n_iterations = n_iterations
 
     def solve(self, film: FilmScan, calibration: CalibrationResult) -> DoseMap:

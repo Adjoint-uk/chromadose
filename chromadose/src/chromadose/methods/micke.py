@@ -38,6 +38,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from chromadose.core.types import CalibrationResult, DoseMap, FilmScan, FitParams
+from chromadose.core.utils import check_n_iterations
 
 # Search interval for the perturbation factor. Real thickness and scanner
 # perturbations are a few percent; the bounds stop pixels with no meaningful
@@ -58,6 +59,7 @@ class MickeSolver:
     """
 
     def __init__(self, n_iterations: int = 20) -> None:
+        check_n_iterations(n_iterations)
         self.n_iterations = n_iterations
 
     def solve(self, film: FilmScan, calibration: CalibrationResult) -> DoseMap:
@@ -126,6 +128,7 @@ def solve_perturbation(
     Returns:
         Array of Delta, the same shape as each pixel array.
     """
+    check_n_iterations(n_iterations)
     shape = np.shape(pixels[0])
     delta = np.ones(shape, dtype=np.float64)
     pix = [np.asarray(p, dtype=np.float64) for p in pixels]
