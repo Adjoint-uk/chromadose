@@ -49,8 +49,9 @@ uv run pytest -q
 
 ## Configuration
 
-- `CHROMADOSE_CORS_ORIGINS` — comma-separated allowed origins (default `*` for
-  local dev; set an explicit allow-list in production).
+- `CHROMADOSE_CORS_ORIGINS` — comma-separated allowed origins. Unset (the
+  default) sends no CORS headers: the backend serves the UI itself, so
+  same-origin is enough. Set it only to let another origin call the API.
 
 ## Docker
 
