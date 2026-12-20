@@ -53,8 +53,14 @@ def fit_rational(
         FitParams with the optimized (r, s, t) values.
 
     Raises:
+        ValueError: If fewer than 3 points are given (the model has 3 parameters).
         RuntimeError: If the fit does not converge.
     """
+    n_points = int(np.asarray(doses).size)
+    if n_points < 3:
+        raise ValueError(
+            f"need at least 3 dose points to fit (r, s, t), got {n_points}"
+        )
     # Initial parameter estimates
     # r ≈ pixel at zero dose (unexposed film reflectance)
     # s ≈ pixel at very high dose (saturated film reflectance)
