@@ -58,6 +58,14 @@ class DoseProfile:
         return f(positions)
 
 
+def _check_dose_map(dose: NDArray[np.floating], pixel_size_mm: float) -> None:
+    """Raise ValueError for a non-2-D dose map or a pixel size that is not finite and > 0."""
+    if np.ndim(dose) != 2:
+        raise ValueError(f"dose must be a 2-D array, got {np.ndim(dose)}-D")
+    if not np.isfinite(pixel_size_mm) or pixel_size_mm <= 0:
+        raise ValueError(f"pixel_size_mm must be finite and > 0, got {pixel_size_mm}")
+
+
 def extract_row_profile(
     dose: NDArray[np.floating],
     row: int,
@@ -78,6 +86,7 @@ def extract_row_profile(
     Raises:
         IndexError: If the row index is outside the dose map.
     """
+    _check_dose_map(dose, pixel_size_mm)
     if not 0 <= row < dose.shape[0]:
         raise IndexError(f"row {row} outside 0..{dose.shape[0] - 1}")
     W = dose.shape[1]
@@ -107,6 +116,7 @@ def extract_col_profile(
     Raises:
         IndexError: If the col index is outside the dose map.
     """
+    _check_dose_map(dose, pixel_size_mm)
     if not 0 <= col < dose.shape[1]:
         raise IndexError(f"col {col} outside 0..{dose.shape[1] - 1}")
     H = dose.shape[0]
@@ -142,6 +152,7 @@ def extract_line_profile(
     Raises:
         ValueError: If either endpoint is outside the map or n_points is below two.
     """
+    _check_dose_map(dose, pixel_size_mm)
     H, W = dose.shape
     if n_points < 2:
         raise ValueError("n_points must be at least 2")
