@@ -65,7 +65,12 @@ def gamma_2d(
     """Compute 2D gamma index between two dose distributions.
 
     Parameters:
-        reference: Reference dose distribution in Gy, shape (H, W).
+        reference: Reference dose distribution in Gy, shape (H, W). NaN voxels
+            (for example outside the scanned film) are ignored: they are not
+            evaluated, do not count towards the maximum used for the dose
+            criterion and threshold, and are not in the pass-rate denominator
+            (their gamma_map entries are NaN). Evaluated-dose voxels are
+            still searched as usual.
         evaluated: Evaluated dose distribution in Gy, shape (H, W).
         dose_criteria: Dose difference criterion in percent.
         distance_criteria_mm: Distance-to-agreement criterion in mm.
@@ -77,6 +82,10 @@ def gamma_2d(
 
     Returns:
         GammaResult with gamma map and pass rate.
+
+    Raises:
+        ValueError: If invalid criteria are given, the grids are not 2-D and
+            equally shaped, or every voxel of the reference is NaN.
     """
     for name, value in (
         ("dose_criteria", dose_criteria),
@@ -97,12 +106,17 @@ def gamma_2d(
 
     H, W = reference.shape
 
+    # NaN reference voxels are ignored: no evaluation, no contribution to the maximum.
+    ref_valid = ~np.isnan(reference)
+    if reference.size and not ref_valid.any():
+        raise ValueError("reference contains only NaN values; nothing to evaluate")
+
     # Nothing can be evaluated without a finite, positive reference maximum (global
     # criterion) or a finite one (threshold). Say so rather than report a bare 0% pass rate.
-    ref_max = np.max(reference) if reference.size else np.nan
+    ref_max = np.max(reference, where=ref_valid, initial=-np.inf) if reference.size else np.nan
     if not np.isfinite(ref_max) or (dose_criteria_is_global and ref_max <= 0):
         reason = (
-            "the reference dose has no finite maximum (empty or contains NaN)"
+            "the reference dose has no finite maximum (empty or not finite)"
             if not np.isfinite(ref_max)
             else "the reference maximum dose is zero, so the dose criterion is zero"
         )
@@ -116,7 +130,7 @@ def gamma_2d(
 
     # Dose criterion in Gy
     if dose_criteria_is_global:
-        dose_max = np.max(reference)
+        dose_max = ref_max
         dd_gy = dose_criteria / 100.0 * dose_max
     else:
         dd_gy = None  # computed per-point below
@@ -125,8 +139,8 @@ def gamma_2d(
     search_radius_px = int(np.ceil(distance_criteria_mm / pixel_size_mm))
 
     # Dose threshold mask
-    dose_thresh = dose_threshold_pct / 100.0 * np.max(reference)
-    mask = reference >= dose_thresh
+    dose_thresh = dose_threshold_pct / 100.0 * ref_max
+    mask = ref_valid & (reference >= dose_thresh)
 
     # Initialize gamma map
     gamma_map = np.full((H, W), max_gamma, dtype=np.float64)
