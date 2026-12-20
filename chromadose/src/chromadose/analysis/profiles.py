@@ -29,6 +29,18 @@ class DoseProfile:
     dose: NDArray[np.floating]
     label: str = ""
 
+    def __post_init__(self) -> None:
+        pos = np.asarray(self.position_mm)
+        dose = np.asarray(self.dose)
+        if pos.ndim != 1 or dose.ndim != 1:
+            raise ValueError("position_mm and dose must be 1-D arrays")
+        if pos.shape != dose.shape:
+            raise ValueError(
+                f"position_mm and dose must have the same length, got {pos.size} and {dose.size}"
+            )
+        if pos.size == 0:
+            raise ValueError("DoseProfile must have at least one point")
+
     @property
     def max_dose(self) -> float:
         return float(np.max(self.dose))
@@ -216,6 +228,9 @@ def compare_profiles(
     Returns:
         ProfileComparison with difference metrics.
     """
+    if np.size(evaluated.position_mm) < 2:
+        raise ValueError("the evaluated profile needs at least 2 points to interpolate")
+
     # The evaluated profile is extrapolated linearly outside its measured
     # range; tell the user when that invents part of the comparison.
     lo = float(np.min(evaluated.position_mm))

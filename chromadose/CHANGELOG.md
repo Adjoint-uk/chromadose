@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `DoseProfile` raises `ValueError` unless `position_mm` and `dose` are 1-D, equally long and non-empty, and `compare_profiles` raises `ValueError` for an evaluated profile with fewer than 2 points, instead of obscure numpy and scipy errors later (#114).
 - `extract_row_profile`, `extract_col_profile` and `extract_line_profile` raise `ValueError` for a `pixel_size_mm` that is not finite and > 0 (zero gave duplicate positions and NaN in `compare_profiles`) and for a dose map that is not 2-D (#113).
 - `gamma_2d` warns (`UserWarning`) when no points can be evaluated (reference maximum zero or not finite, or nothing above the dose threshold) and returns early with an all-NaN map instead of dividing by zero; results for valid inputs are unchanged. `generate_report` shows "n/a" for an all-NaN dose map without numpy warnings (#110).
 - Fitting a calibration with fewer than 3 dose points raises a `ValueError` (the model has 3 parameters) instead of a scipy `TypeError`, and `Calibration.load` raises a `ValueError` naming the file and the missing key for a calibration file that is not JSON or is incomplete. `calibrate`, `solve` and `batch-qa` report both as one-line errors (#107).
