@@ -1,6 +1,7 @@
 """Tests for the film-to-TPS registration module."""
 
 import numpy as np
+import pytest
 
 from chromadose.analysis.registration import (
     apply_rigid_transform,
@@ -78,3 +79,48 @@ class TestManualRegistration:
         image = np.random.default_rng(42).random((15, 15))
         result = register_manual(image, dx_mm=0, dy_mm=0, angle_deg=0)
         np.testing.assert_allclose(result.registered, image, atol=1e-10)
+
+
+class TestInputValidation:
+    @pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
+    def test_pixel_size_must_be_positive_and_finite(self, bad: float) -> None:
+        img = np.ones((8, 8))
+        with pytest.raises(ValueError, match="pixel_size_mm"):
+            register_auto(img, img, pixel_size_mm=bad)
+        with pytest.raises(ValueError, match="pixel_size_mm"):
+            register_manual(img, 1.0, 1.0, pixel_size_mm=bad)
+
+    @pytest.mark.parametrize("name", ["max_shift_mm", "max_angle_deg"])
+    @pytest.mark.parametrize("bad", [-1.0, float("nan")])
+    def test_limits_must_be_non_negative(self, name: str, bad: float) -> None:
+        img = np.ones((8, 8))
+        with pytest.raises(ValueError, match=name):
+            register_auto(img, img, **{name: bad})
+
+    @pytest.mark.parametrize("bad", [-1.0, 101.0, float("nan")])
+    def test_threshold_must_be_a_percentage(self, bad: float) -> None:
+        img = np.ones((8, 8))
+        with pytest.raises(ValueError, match="dose_threshold_pct"):
+            register_auto(img, img, dose_threshold_pct=bad)
+
+    def test_zero_limits_are_allowed(self) -> None:
+        img = np.ones((8, 8))
+        result = register_auto(img, img, max_shift_mm=0.0, max_angle_deg=0.0)
+        assert result.dx_mm == 0.0 and result.angle_deg == 0.0
+
+    def test_images_must_be_2d(self) -> None:
+        with pytest.raises(ValueError, match="2-D"):
+            apply_rigid_transform(np.ones((4, 4, 3)), 0.0, 0.0, 0.0)
+        with pytest.raises(ValueError, match="2-D"):
+            register_manual(np.ones(5), 0.0, 0.0)
+        with pytest.raises(ValueError, match="reference must be a 2-D"):
+            register_auto(np.ones(5), np.ones(5))
+
+    @pytest.mark.parametrize("which", ["reference", "evaluated"])
+    def test_non_finite_doses_rejected(self, which: str) -> None:
+        good = np.ones((8, 8))
+        bad = good.copy()
+        bad[2, 3] = np.nan
+        ref, ev = (bad, good) if which == "reference" else (good, bad)
+        with pytest.raises(ValueError, match="finite"):
+            register_auto(ref, ev)
