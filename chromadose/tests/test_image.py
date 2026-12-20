@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import tifffile
 
-from chromadose.core.image import load_tiff, load_tiff_averaged
+from chromadose.core.image import _array_to_film_scan, load_tiff, load_tiff_averaged
 
 
 def _write(path: Path, **kwargs: object) -> Path:
@@ -72,3 +72,34 @@ class TestAveraged:
     def test_assumed_flag_survives_averaging(self, tmp_path: Path) -> None:
         scan = load_tiff_averaged([_write(tmp_path / f"{i}.tif") for i in range(2)])
         assert scan.dpi_assumed
+
+
+class TestChannelCount:
+    def test_single_channel_axis_is_grayscale(self, tmp_path: Path) -> None:
+        path = tmp_path / "g.tif"
+        tifffile.imwrite(path, np.full((6, 7, 1), 255, np.uint8), photometric="minisblack")
+        scan = load_tiff(path)
+        assert scan.shape == (6, 7)
+        assert np.array_equal(scan.red, scan.green)
+        assert np.allclose(scan.blue, 1.0)
+
+    def test_two_channels_raise_value_error(self) -> None:
+        with pytest.raises(ValueError, match=r"\(5, 6, 2\).*RGB or grayscale"):
+            _array_to_film_scan(np.zeros((5, 6, 2), np.uint8), None)
+
+    def test_two_channel_file_raises_from_load_tiff(self, tmp_path: Path) -> None:
+        path = tmp_path / "ga.tif"
+        tifffile.imwrite(path, np.zeros((5, 6, 2), np.uint8), photometric="minisblack")
+        with pytest.raises(ValueError, match="RGB or grayscale"):
+            load_tiff(path)
+        with pytest.raises(ValueError, match="RGB or grayscale"):
+            load_tiff_averaged([path])
+
+    @pytest.mark.parametrize("channels", [3, 4])
+    def test_rgb_and_rgba_use_first_three_channels(self, channels: int) -> None:
+        data = np.zeros((4, 5, channels), np.uint8)
+        data[..., 0], data[..., 1], data[..., 2] = 255, 0, 51
+        scan = _array_to_film_scan(data, 100.0)
+        assert np.allclose(scan.red, 1.0)
+        assert np.allclose(scan.green, 0.0)
+        assert np.allclose(scan.blue, 0.2)

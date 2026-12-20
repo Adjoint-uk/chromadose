@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Loading a TIFF with one or two channels no longer fails with a bare `IndexError`: a single-channel (H, W, 1) array loads as grayscale and a two-channel array raises a `ValueError` asking for an RGB or grayscale scan (#98).
+
 ### Added
 - `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
   coordinates: the dose axes come from the RT Dose `ImagePositionPatient`
