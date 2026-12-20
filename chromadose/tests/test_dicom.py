@@ -455,3 +455,15 @@ def test_film_origin_outside_dose_warns_and_validates():
         resample_to_film(rt, (10, 10), 1.0, film_origin_mm=(0.0, 0.0))
     with pytest.raises(ValueError, match="film_origin_mm"):
         resample_to_film(rt, (10, 10), 1.0, film_origin_mm=(float("nan"), 0.0))
+
+
+def test_film_origin_anisotropic_spacing_row_is_y_col_is_x():
+    """PixelSpacing is [row (y), column (x)]; a swap would misplace the feature."""
+    grid = np.zeros((1, 20, 30))
+    grid[0, 10, 24] = 7.0  # row 10 -> y = 10*2 = 20 mm; col 24 -> x = 24*0.5 = 12 mm
+    rt = RTDose(dose=grid, pixel_spacing_mm=(2.0, 0.5), origin_mm=(100.0, -50.0, 0.0))
+    # feature at patient (x=112, y=-30); film origin (107, -35) at 1 mm -> row 5, col 5
+    out = resample_to_film(rt, (11, 7), 1.0, film_origin_mm=(107.0, -35.0))
+    r, c = np.unravel_index(np.argmax(out), out.shape)
+    assert (r, c) == (5, 5)
+    assert out[r, c] == pytest.approx(7.0)

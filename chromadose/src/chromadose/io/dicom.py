@@ -499,12 +499,6 @@ def resample_to_film(
             ``film_pixel_size_mm``, and the origin-discarded warning is not
             emitted. When None (default), both grids are centred on each other.
 
-    Parameters:
-        rt_dose: The RT Dose object.
-        film_shape: (H, W) of the film in pixels.
-        film_pixel_size_mm: Film pixel size in mm.
-        slice_index: Which slice of the dose volume to use.
-
     Returns:
         2D dose array resampled to the film grid, shape (H, W).
     """
