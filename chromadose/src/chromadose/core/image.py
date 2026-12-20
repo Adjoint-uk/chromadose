@@ -105,29 +105,51 @@ def _array_to_film_scan(data: NDArray, dpi: float | None) -> FilmScan:  # type: 
             )
         if data.shape[2] <= 4:
             # (H, W, C) layout — standard (alpha, if any, is ignored)
-            red = _normalize(data[:, :, 0])
-            green = _normalize(data[:, :, 1])
-            blue = _normalize(data[:, :, 2])
+            peak = _float_peak(data[:, :, :3])
+            red = _normalize(data[:, :, 0], peak)
+            green = _normalize(data[:, :, 1], peak)
+            blue = _normalize(data[:, :, 2], peak)
         else:
             # (C, H, W) layout — some scanners
-            red = _normalize(data[0, :, :])
-            green = _normalize(data[1, :, :])
-            blue = _normalize(data[2, :, :])
+            peak = _float_peak(data[:3])
+            red = _normalize(data[0, :, :], peak)
+            green = _normalize(data[1, :, :], peak)
+            blue = _normalize(data[2, :, :], peak)
 
         return FilmScan(red=red, green=green, blue=blue, dpi=dpi, dpi_assumed=assumed)
 
     raise ValueError(f"Unexpected TIFF array shape: {data.shape}")
 
 
-def _normalize(channel: NDArray) -> NDArray[np.floating]:  # type: ignore[type-arg]
-    """Normalize pixel values to [0, 1]."""
+def _float_peak(data: NDArray) -> float | None:  # type: ignore[type-arg]
+    """Largest value across the colour channels of a float scan, or None for other dtypes.
+
+    The scale of a float scan (0-1 or 16-bit counts) is decided once for the whole
+    image, so a dark channel that stays below 1.0 is not left unscaled next to
+    channels that are divided by 65535.
+    """
+    if not np.issubdtype(data.dtype, np.floating) or data.size == 0:
+        return None
+    peak = np.nanmax(data) if not np.all(np.isnan(data)) else 0.0
+    return float(peak)
+
+
+def _normalize(
+    channel: NDArray,  # type: ignore[type-arg]
+    peak: float | None = None,
+) -> NDArray[np.floating]:
+    """Normalize pixel values to [0, 1].
+
+    ``peak`` is the maximum over all colour channels of a float scan; it defaults
+    to this channel's own maximum.
+    """
     if channel.dtype == np.uint16:
         return channel.astype(np.float64) / _UINT16_MAX
     elif channel.dtype == np.uint8:
         return channel.astype(np.float64) / 255.0
     elif np.issubdtype(channel.dtype, np.floating):
-        if channel.max() > 1.0:
-            return channel / _UINT16_MAX
+        if (channel.max() if peak is None else peak) > 1.0:
+            return channel.astype(np.float64) / _UINT16_MAX
         return channel.astype(np.float64)
     else:
         return channel.astype(np.float64) / _UINT16_MAX
