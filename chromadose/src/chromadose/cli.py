@@ -197,11 +197,22 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _missing_input(*paths: str) -> bool:
+    """Print a one-line error and return True for the first input path that does not exist."""
+    for path in paths:
+        if not Path(path).exists():
+            print(f"Error: {path} not found", file=sys.stderr)
+            return True
+    return False
+
+
 def _cmd_calibrate(args: argparse.Namespace) -> int:
     """Run the calibrate command."""
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
 
+    if _missing_input(*args.films):
+        return 1
     films = [_apply_lateral(load_tiff(f), args) for f in args.films]
     doses = np.array(args.doses)
 
@@ -238,6 +249,8 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     from chromadose.core.image import load_tiff
     from chromadose.methods import get_solver
 
+    if _missing_input(args.film, args.cal):
+        return 1
     cal = Calibration.load(args.cal)
     film = _apply_lateral(load_tiff(args.film), args)
 
