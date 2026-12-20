@@ -111,6 +111,11 @@ def main(argv: list[str] | None = None) -> int:
     batch_parser.add_argument("--pixel-size", type=float, default=None,
                               help="Film pixel size in mm (used for gamma and DICOM resampling). "
                                    "Default: derived from each film's TIFF resolution")
+    batch_parser.add_argument("--film-origin-mm", nargs=2, type=float, default=None,
+                              metavar=("X", "Y"),
+                              help="Patient-coordinate (x, y) in mm of the centre of the first "
+                                   "film pixel (row 0, col 0), for a DICOM --ref. Default: film "
+                                   "and dose grids centred on each other")
     batch_parser.add_argument("--outdir", default="batch_qa_out", help="Output directory")
     _add_lateral_args(batch_parser)
 
@@ -538,11 +543,13 @@ def _reference_for_film(
     ref_source: NDArray[np.floating] | RTDose,
     film_shape: tuple[int, int],
     pixel_size_mm: float,
+    film_origin_mm: tuple[float, float] | None = None,
 ) -> NDArray[np.floating]:
     """Return the reference dose on a given film's grid.
 
     Array references are shared as-is; DICOM references are resampled to the
-    film grid using their maximum-dose slice.
+    film grid using their maximum-dose slice, placed at ``film_origin_mm``
+    (patient x, y in mm of the first film pixel) when given.
     """
     if isinstance(ref_source, np.ndarray):
         return ref_source
@@ -550,7 +557,9 @@ def _reference_for_film(
     from chromadose.io.dicom import resample_to_film
 
     slice_index, _ = ref_source.max_dose_slice()
-    return resample_to_film(ref_source, film_shape, pixel_size_mm, slice_index)
+    return resample_to_film(
+        ref_source, film_shape, pixel_size_mm, slice_index, film_origin_mm=film_origin_mm
+    )
 
 
 def _cmd_batch_qa(args: argparse.Namespace) -> int:
@@ -581,6 +590,12 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
         except Exception as exc:  # noqa: BLE001
             print(f"Error loading reference '{args.ref}': {exc}", file=sys.stderr)
             return 1
+        if args.film_origin_mm is not None and isinstance(ref_source, np.ndarray):
+            print("Note: --film-origin-mm is ignored for a .npy reference.", file=sys.stderr)
+
+    film_origin: tuple[float, float] | None = None
+    if args.film_origin_mm is not None:
+        film_origin = (float(args.film_origin_mm[0]), float(args.film_origin_mm[1]))
 
     summary_lines = ["film,max_dose_Gy,mean_dose_Gy,gamma_pass_rate_pct"]
     failures = 0
@@ -606,7 +621,9 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
             pass_rate_str = ""
             pass_rate_pct = ""
             if ref_source is not None:
-                reference = _reference_for_film(ref_source, result.dose.shape, pixel_size)
+                reference = _reference_for_film(
+                    ref_source, result.dose.shape, pixel_size, film_origin
+                )
                 gamma = gamma_2d(
                     reference, result.dose,
                     dose_criteria=dose_crit,

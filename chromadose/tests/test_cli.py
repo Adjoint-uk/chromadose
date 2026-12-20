@@ -186,6 +186,45 @@ class TestCLI:
             pass_rate = float(summary.strip().splitlines()[1].split(",")[-1])
             assert pass_rate > 95.0
 
+    def test_batch_qa_film_origin_reaches_resample(self, monkeypatch) -> None:
+        """--film-origin-mm X Y is parsed and passed to resample_to_film."""
+        from chromadose.io.dicom import save_dicom_dose
+
+        seen = {}
+        import chromadose.io.dicom as dicom_mod
+
+        real = dicom_mod.resample_to_film
+
+        def spy(*args, **kwargs):
+            seen["origin"] = kwargs.get("film_origin_mm")
+            return real(*args, **kwargs)
+
+        monkeypatch.setattr(dicom_mod, "resample_to_film", spy)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            cal_path = tmp / "cal.json"
+            _write_calibration(cal_path)
+            doses = np.broadcast_to(np.linspace(0, 5, 12), (12, 12))
+            film_path = tmp / "film.tif"
+            _write_synthetic_film(film_path, doses)
+            ref = tmp / "ref.dcm"
+            save_dicom_dose(
+                np.ones((1, 40, 40)), ref, pixel_spacing_mm=(1.0, 1.0),
+                origin_mm=(10.0, 20.0, 0.0),
+            )
+            result = main([
+                "batch-qa", str(film_path), "--cal", str(cal_path), "--ref", str(ref),
+                "--pixel-size", "1.0", "--film-origin-mm", "15", "25",
+                "--outdir", str(tmp / "out"),
+            ])
+            assert result == 0
+            assert seen["origin"] == (15.0, 25.0)
+
+    def test_batch_qa_film_origin_needs_two_values(self) -> None:
+        with pytest.raises(SystemExit) as exc:
+            main(["batch-qa", "f.tif", "--cal", "c.json", "--film-origin-mm", "1"])
+        assert exc.value.code == 2
+
     def test_batch_qa_continues_on_bad_film(self) -> None:
         """A film that fails to process is recorded but does not abort the batch."""
         with tempfile.TemporaryDirectory() as tmpdir:
