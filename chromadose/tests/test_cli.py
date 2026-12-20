@@ -676,3 +676,40 @@ class TestCalibrateDpiDeprecation:
             args = ["calibrate", "--films", *films, "--doses", *map(str, doses), "-o", str(out)]
             assert main(args) == 0
             assert "--dpi" not in capsys.readouterr().err
+
+
+class TestMissingLateralFile:
+    """A missing --lateral correction file is a one-line error, not a traceback (#67)."""
+
+    def _film(self, tmp_path: Path) -> Path:
+        film = tmp_path / "film.tif"
+        _write_synthetic_film(film, np.full((8, 8), 2.0))
+        return film
+
+    def test_solve(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        cal = tmp_path / "cal.json"
+        _write_calibration(cal)
+        rc = main(["solve", "--film", str(self._film(tmp_path)), "--cal", str(cal),
+                   "--lateral", str(tmp_path / "nolat.json"), "-o", str(tmp_path / "d.npy")])
+        assert rc == 1
+        err = capsys.readouterr().err
+        assert f"Error: {tmp_path / 'nolat.json'} not found" in err
+        assert "Traceback" not in err
+
+    def test_calibrate(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        out = tmp_path / "cal.json"
+        rc = main(["calibrate", "--films", str(self._film(tmp_path)), "--doses", "1",
+                   "--lateral", str(tmp_path / "nolat.json"), "-o", str(out)])
+        assert rc == 1
+        assert "nolat.json not found" in capsys.readouterr().err
+        assert not out.exists()
+
+    def test_batch_qa(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        cal = tmp_path / "cal.json"
+        _write_calibration(cal)
+        outdir = tmp_path / "out"
+        rc = main(["batch-qa", str(self._film(tmp_path)), "--cal", str(cal),
+                   "--lateral", str(tmp_path / "nolat.json"), "--outdir", str(outdir)])
+        assert rc == 1
+        assert "nolat.json not found" in capsys.readouterr().err
+        assert not outdir.exists()

@@ -32,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 - `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.
 
+### Fixed
+- A missing `--lateral` correction file in `calibrate`, `solve` or `batch-qa` now
+  exits 1 with `Error: <path> not found` instead of a traceback.
+
 ## [0.10.0] — 2026-12-11
 
 ### Added

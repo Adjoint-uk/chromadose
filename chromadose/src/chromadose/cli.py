@@ -212,12 +212,18 @@ def _missing_input(*paths: str) -> bool:
     return False
 
 
+def _lateral_paths(args: argparse.Namespace) -> list[str]:
+    """The --lateral correction file as a list (empty when not given), for _missing_input."""
+    lateral = getattr(args, "lateral", None)
+    return [lateral] if lateral else []
+
+
 def _cmd_calibrate(args: argparse.Namespace) -> int:
     """Run the calibrate command."""
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
 
-    if _missing_input(*args.films):
+    if _missing_input(*args.films, *_lateral_paths(args)):
         return 1
 
     if args.dpi is not None:
@@ -259,7 +265,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     from chromadose.core.image import load_tiff
     from chromadose.methods import get_solver, make_solver
 
-    if _missing_input(args.film, args.cal):
+    if _missing_input(args.film, args.cal, *_lateral_paths(args)):
         return 1
     if args.method in _CAL_FILE_METHODS:
         method_cal = _load_method_calibration(args.cal, args.method)
@@ -555,6 +561,9 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
     from chromadose.methods import get_solver
 
     dose_crit, dta_crit = args.dose_crit, args.dta_crit
+
+    if _missing_input(*_lateral_paths(args)):
+        return 1
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
