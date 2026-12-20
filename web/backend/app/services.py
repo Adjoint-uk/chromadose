@@ -333,14 +333,18 @@ def _select_geometry(rtplan: bytes | None, beam: str):  # type: ignore[no-untype
     """Pick the beam geometry to stamp from an RT Plan (first beam if ``beam`` is empty).
 
     ``beam`` matches a beam name or a beam number. Raises ValueError (HTTP 422) listing
-    the available beam names if it matches nothing.
+    the available beam names if it matches nothing, or if the upload is not a DICOM file.
     """
     if not rtplan:
         return None
     from chromadose.io.dicom import load_beam_geometry
+    from pydicom.errors import InvalidDicomError
 
-    with _temp_file(rtplan, ".dcm") as path:
-        beams = load_beam_geometry(path)
+    try:
+        with _temp_file(rtplan, ".dcm") as path:
+            beams = load_beam_geometry(path)
+    except InvalidDicomError as exc:
+        raise ValueError(f"Invalid RT Plan upload: {exc}") from exc
     if not beams:
         raise ValueError("RT Plan has no treatment beams")
     beam = beam.strip()
