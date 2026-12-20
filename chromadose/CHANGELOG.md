@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `register_auto`, `register_manual` and `apply_rigid_transform` validate their inputs and raise `ValueError` naming the argument: `pixel_size_mm` must be finite and > 0, `max_shift_mm` and `max_angle_deg` finite and >= 0, `dose_threshold_pct` in [0, 100], images 2-D, and `register_auto` doses finite. Before, a zero pixel size gave `ZeroDivisionError` and negative limits an obscure scipy error (#99).
+- Loading a TIFF with one or two channels no longer fails with a bare `IndexError`: a single-channel (H, W, 1) array loads as grayscale and a two-channel array raises a `ValueError` asking for an RGB or grayscale scan (#98).
 
 ### Added
 - `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
