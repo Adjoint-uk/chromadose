@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `chromadose solve --method multigaussian|ann --cal <file>` loads the method's
+  own calibration JSON (checked against its `type` field; a mismatch exits 2)
+  and solves with it. `batch-qa` and the other methods are unchanged.
 - `make_solver(method, calibration=None)` returns a ready solver instance for
   all six methods; `ann` and `multigaussian` take their calibration object and
   raise `TypeError` if it is missing or of the wrong type. `get_solver` is
