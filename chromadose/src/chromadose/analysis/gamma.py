@@ -23,6 +23,7 @@ farther away can never have Γ < 1 from the distance term alone).
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -95,6 +96,23 @@ def gamma_2d(
         )
 
     H, W = reference.shape
+
+    # Nothing can be evaluated without a finite, positive reference maximum (global
+    # criterion) or a finite one (threshold). Say so rather than report a bare 0% pass rate.
+    ref_max = np.max(reference) if reference.size else np.nan
+    if not np.isfinite(ref_max) or (dose_criteria_is_global and ref_max <= 0):
+        reason = (
+            "the reference dose has no finite maximum (empty or contains NaN)"
+            if not np.isfinite(ref_max)
+            else "the reference maximum dose is zero, so the dose criterion is zero"
+        )
+        warnings.warn(
+            f"gamma_2d evaluated no points: {reason}.", UserWarning, stacklevel=2
+        )
+        return _empty_result(
+            (H, W), dose_criteria, distance_criteria_mm, pixel_size_mm,
+            dose_threshold_pct, dose_criteria_is_global,
+        )
 
     # Dose criterion in Gy
     if dose_criteria_is_global:
@@ -181,19 +199,50 @@ def gamma_2d(
     points_passed = int(np.sum(valid <= 1.0))
     pass_rate = points_passed / points_evaluated if points_evaluated > 0 else 0.0
 
-    criteria_str = f"{dose_criteria:g}%/{distance_criteria_mm:g}mm"
-    if dose_criteria_is_global:
-        criteria_str += " global"
-    else:
-        criteria_str += " local"
+    if points_evaluated == 0:
+        warnings.warn(
+            f"gamma_2d evaluated no points: none of the reference pixels reach the "
+            f"{dose_threshold_pct:g}% dose threshold.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     return GammaResult(
         gamma_map=gamma_map,
         pass_rate=pass_rate,
-        criteria=criteria_str,
+        criteria=_criteria_label(dose_criteria, distance_criteria_mm, dose_criteria_is_global),
         dose_threshold_pct=dose_threshold_pct,
         points_evaluated=points_evaluated,
         points_passed=points_passed,
+        metadata={
+            "dose_criteria_pct": dose_criteria,
+            "distance_criteria_mm": distance_criteria_mm,
+            "pixel_size_mm": pixel_size_mm,
+        },
+    )
+
+
+def _criteria_label(dose_criteria: float, distance_criteria_mm: float, is_global: bool) -> str:
+    """Label such as ``3%/3mm global``."""
+    return f"{dose_criteria:g}%/{distance_criteria_mm:g}mm {'global' if is_global else 'local'}"
+
+
+def _empty_result(
+    shape: tuple[int, int],
+    dose_criteria: float,
+    distance_criteria_mm: float,
+    pixel_size_mm: float,
+    dose_threshold_pct: float,
+    is_global: bool,
+) -> GammaResult:
+    """Result for an analysis with no evaluable points: all-NaN map, 0 of 0 passed."""
+    return GammaResult(
+        gamma_map=np.full(shape, np.nan),
+        pass_rate=0.0,
+        criteria=_criteria_label(dose_criteria, distance_criteria_mm, is_global),
+        dose_threshold_pct=dose_threshold_pct,
+        points_evaluated=0,
+        points_passed=0,
         metadata={
             "dose_criteria_pct": dose_criteria,
             "distance_criteria_mm": distance_criteria_mm,

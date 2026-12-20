@@ -131,3 +131,53 @@ def test_gamma_dimensions_and_labels():
     assert gamma_2d(grid, grid).criteria == "3%/3mm global"
     result = gamma_2d(grid, grid, dose_criteria=2.5, distance_criteria_mm=1.5)
     assert result.criteria == "2.5%/1.5mm global"
+
+
+class TestNoEvaluablePoints:
+    def test_zero_reference_warns_and_reports_nothing_evaluated(self):
+        zeros = np.zeros((10, 10))
+        with pytest.warns(UserWarning, match="no points.*zero"):
+            result = gamma_2d(zeros, zeros, pixel_size_mm=1.0)
+        assert result.points_evaluated == 0
+        assert result.pass_rate == 0.0
+        assert np.all(np.isnan(result.gamma_map))
+
+    def test_nan_reference_warns(self):
+        ref = np.full((10, 10), 2.0)
+        ref[0, 0] = np.nan
+        with pytest.warns(UserWarning, match="no finite maximum"):
+            result = gamma_2d(ref, np.full((10, 10), 2.0), pixel_size_mm=1.0)
+        assert result.points_evaluated == 0
+
+    def test_no_numpy_runtime_warning_for_zero_reference(self):
+        import warnings
+
+        zeros = np.zeros((6, 6))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            with pytest.warns(UserWarning):
+                gamma_2d(zeros, zeros, pixel_size_mm=1.0)
+
+    def test_valid_input_unchanged_and_silent(self):
+        import warnings
+
+        ref = np.full((12, 12), 2.0)
+        ev = ref * 1.02  # 2% difference, inside 3%/3mm
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            result = gamma_2d(ref, ev, dose_criteria=3.0, distance_criteria_mm=3.0, pixel_size_mm=1.0)
+        assert result.points_evaluated == 144
+        assert result.pass_rate == 1.0
+        # global 3% of 2 Gy = 0.06 Gy; difference 0.04 Gy -> gamma = 0.04/0.06
+        assert result.gamma_map[6, 6] == pytest.approx(0.04 / 0.06)
+        assert result.criteria == "3%/3mm global"
+
+    def test_threshold_excluding_everything_warns(self):
+        ref = np.full((6, 6), 2.0)
+        # 100% threshold keeps only points equal to the maximum, so all remain; force empty via local criterion
+        with pytest.warns(UserWarning, match="threshold"):
+            result = gamma_2d(
+                ref - 3.0, ref, dose_criteria_is_global=False, dose_threshold_pct=50.0,
+                pixel_size_mm=1.0,
+            )
+        assert result.points_evaluated == 0

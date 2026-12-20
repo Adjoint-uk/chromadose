@@ -99,3 +99,19 @@ class TestReport:
             path = Path(tmpdir) / "out.pdf"
             result = generate_report(path, dm)
             assert result == path
+
+
+def test_report_with_all_nan_dose_map_shows_na(tmp_path):
+    import warnings
+
+    import numpy as np
+
+    from chromadose.core.types import DoseMap
+    from chromadose.io.report import generate_report
+
+    nan = np.full((8, 8), np.nan)
+    dm = DoseMap(dose=nan, uncertainty=np.zeros((8, 8)), dose_r=nan, dose_g=nan, dose_b=nan, method="micke")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = generate_report(tmp_path / "nan.pdf", dm)
+    assert out.exists() and out.stat().st_size > 0

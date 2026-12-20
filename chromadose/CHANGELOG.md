@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- `gamma_2d` warns (`UserWarning`) when no points can be evaluated (reference maximum zero or not finite, or nothing above the dose threshold) and returns early with an all-NaN map instead of dividing by zero; results for valid inputs are unchanged. `generate_report` shows "n/a" for an all-NaN dose map without numpy warnings (#110).
 - `gamma`, `report`, `export-dicom` and `export-sr` print a one-line `Error:` and exit 1 instead of a traceback when an input `.npy` is missing, unreadable or not numeric, when the dose maps are not 2-D (export-dicom: 2-D or 3-D) or differ in shape, and, with `solve` and `calibrate`, when the `-o` folder does not exist (#106).
 - `compare_profiles` warns when reference positions lie outside the evaluated profile's range, where the evaluated dose is extrapolated rather than measured. Values are unchanged (#104).
 - `MickeSolver`, `WeightedSolver`, `SmoothedPerturbationSolver`, `solve_perturbation` and `fit_dose_and_perturbation` raise `ValueError` naming `n_iterations` unless it is an integer >= 1. Before, 0 or a negative value silently skipped the Gauss-Newton loop and a float gave a bare `TypeError` (#102).
