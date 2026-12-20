@@ -20,6 +20,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ReferencedRTPlanSequence`, so the RT Dose file is DICOM-conformant and no
   longer raises the non-conformance warning. A bad plan file exits with a
   message (code 1).
+- Web `POST /api/export/rtdose` with an uploaded RT Plan now writes
+  `ReferencedRTPlanSequence` (via `load_rt_plan_reference`); an unreadable plan
+  returns 422. Without a plan the export is unchanged.
 - `chromadose solve --method multigaussian|ann --cal <file>` loads the method's
   own calibration JSON (checked against its `type` field; a mismatch exits 2)
   and solves with it. `batch-qa` and the other methods are unchanged.

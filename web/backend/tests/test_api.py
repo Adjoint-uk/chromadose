@@ -249,6 +249,34 @@ class TestDicom:
         )
         assert float(pydicom.dcmread(io.BytesIO(resp.content)).GantryAngle) == 90.0
 
+    def test_export_rtdose_with_plan_references_plan(self, client) -> None:  # type: ignore[no-untyped-def]
+        import io
+
+        import pydicom
+
+        plan = self._plan()
+        plan_ds = pydicom.dcmread(io.BytesIO(plan))
+        resp = self._post_dose(client, files={"plan": ("p.dcm", plan, "application/dicom")})
+        assert resp.status_code == 200, resp.text
+        ds = pydicom.dcmread(io.BytesIO(resp.content))
+        ref = ds.ReferencedRTPlanSequence[0]
+        assert ref.ReferencedSOPInstanceUID == plan_ds.SOPInstanceUID
+        assert ref.ReferencedSOPClassUID == plan_ds.SOPClassUID
+
+    def test_export_rtdose_without_plan_has_no_plan_reference(self, client) -> None:  # type: ignore[no-untyped-def]
+        import io
+
+        import pydicom
+
+        resp = self._post_dose(client)
+        assert resp.status_code == 200, resp.text
+        assert "ReferencedRTPlanSequence" not in pydicom.dcmread(io.BytesIO(resp.content))
+
+    def test_export_rtdose_invalid_plan_422(self, client) -> None:  # type: ignore[no-untyped-def]
+        resp = self._post_dose(client, files={"plan": ("p.dcm", b"not a dicom file", "application/dicom")})
+        assert resp.status_code == 422
+        assert resp.json()["detail"]
+
     def test_export_sr_with_plan_stamps_beam(self, client) -> None:  # type: ignore[no-untyped-def]
         import io
 
