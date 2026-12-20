@@ -478,11 +478,6 @@ class TestCalibrateCLI:
         assert "1 films but 2 doses" in capsys.readouterr().err
         assert not out.exists()
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=FileNotFoundError,
-        reason="calibrate with a missing film raises a traceback instead of a clean error",
-    )
     def test_calibrate_missing_film_is_clean_error(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
@@ -526,11 +521,6 @@ class TestSolveCLI:
         assert "invalid choice" in err
         assert "Traceback" not in err
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=FileNotFoundError,
-        reason="solve with a missing film or calibration raises a traceback instead of a clean error",
-    )
     def test_missing_input_is_clean_error(
         self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
     ) -> None:
