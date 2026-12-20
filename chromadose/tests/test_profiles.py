@@ -146,7 +146,6 @@ def test_line_bounds():
     np.testing.assert_allclose(line.dose, [0, 5.5, 11])
 
 
-<<<<<<< HEAD
 def test_dose_profile_rejects_bad_arrays() -> None:
     with pytest.raises(ValueError, match="same length"):
         DoseProfile(position_mm=np.arange(3.0), dose=np.arange(4.0))
@@ -161,7 +160,8 @@ def test_compare_profiles_needs_two_evaluated_points() -> None:
     ev = DoseProfile(position_mm=np.array([0.0]), dose=np.array([1.0]))
     with pytest.raises(ValueError, match="at least 2 points"):
         compare_profiles(ref, ev)
-=======
+
+
 @pytest.mark.parametrize("size", [0.0, -1.0, float("nan"), float("inf")])
 def test_extractors_reject_bad_pixel_size(size: float) -> None:
     dose = np.ones((5, 5))
@@ -181,4 +181,3 @@ def test_extractors_reject_non_2d_dose() -> None:
         extract_col_profile(dose, 0)
     with pytest.raises(ValueError, match="2-D"):
         extract_line_profile(dose, (0, 0), (0, 4))
->>>>>>> origin/main
