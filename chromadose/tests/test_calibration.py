@@ -110,3 +110,39 @@ class TestFromArraysValidation:
             Calibration.from_arrays(
                 [-1.0, 1.0, 2.0], [0.9, 0.8, 0.7], [0.9, 0.8, 0.7], [0.9, 0.8, 0.7]
             )
+
+    def test_negative_dose_reports_caller_index(self) -> None:
+        p = [0.9, 0.8, 0.7, 0.6]
+        with pytest.raises(ValueError, match=r"-2.*at index 2"):
+            Calibration.from_arrays([0.0, 1.0, -2.0, 3.0], p, p, p)
+
+    def test_nan_dose_reports_caller_index(self) -> None:
+        p = [0.9, 0.8, 0.7, 0.6]
+        with pytest.raises(ValueError, match=r"nan.*at index 1"):
+            Calibration.from_arrays([0.0, np.nan, 2.0, 3.0], p, p, p)
+
+    @pytest.mark.parametrize("channel", [0, 1, 2])
+    def test_nan_pixel_reports_caller_row(self, channel: int) -> None:
+        good = [0.9, 0.8, 0.7, 0.6]
+        bad = [0.9, 0.8, np.nan, 0.6]
+        chans = [bad if c == channel else good for c in range(3)]
+        with pytest.raises(ValueError, match=rf"at row 2, channel {channel}"):
+            Calibration.from_arrays([3.0, 1.0, 2.0, 0.0], *chans)
+
+    def test_length_mismatch_names_lengths(self) -> None:
+        with pytest.raises(ValueError, match=r"4 entries.*3, 4, 4"):
+            Calibration.from_arrays(
+                [0.0, 1.0, 2.0, 3.0], [0.9, 0.8, 0.7], [0.9] * 4, [0.9] * 4
+            )
+
+    def test_unsorted_with_zero_dose_unchanged(self) -> None:
+        doses = [3.0, 0.0, 2.0, 1.0]
+        r = [0.5, 0.9, 0.6, 0.8]
+        g = [0.45, 0.85, 0.55, 0.75]
+        b = [0.4, 0.8, 0.5, 0.7]
+        cal = Calibration.from_arrays(doses, r, g, b)
+        np.testing.assert_array_equal(cal.cal_data.doses, [0.0, 1.0, 2.0, 3.0])
+        np.testing.assert_array_equal(cal.cal_data.pixel_values[:, 0], [0.9, 0.8, 0.6, 0.5])
+        ref = Calibration.from_arrays(sorted(doses), [0.9, 0.8, 0.6, 0.5],
+                                      [0.85, 0.75, 0.55, 0.45], [0.8, 0.7, 0.5, 0.4])
+        assert cal.result.red == ref.result.red
