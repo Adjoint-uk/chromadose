@@ -154,6 +154,13 @@ def load_dicom_dose(path: str | Path) -> RTDose:
     )
 
 
+def _ds(value: float) -> str:
+    """Format a number as a DICOM decimal string (DS), which may be at most 16 characters."""
+    from pydicom.valuerep import format_number_as_ds
+
+    return format_number_as_ds(float(value))
+
+
 def save_dicom_dose(
     dose: NDArray[np.floating],
     path: str | Path,
@@ -170,7 +177,7 @@ def save_dicom_dose(
 ) -> None:
     """Write a dose distribution to a DICOM RT Dose file.
 
-    Produces a minimal but valid RT Dose object (physical dose, units Gy) that
+    Produces a minimal RT Dose object (physical dose, units Gy) that
     round-trips through :func:`load_dicom_dose`. Dose is stored as unsigned
     32-bit integers with a ``DoseGridScaling`` factor, matching how treatment
     planning systems export RT Dose.
@@ -201,7 +208,7 @@ def save_dicom_dose(
 
     Raises:
         ImportError: If pydicom is not installed.
-        ValueError: If the dose array is not 2D or 3D.
+        ValueError: If the dose array is not 2D or 3D, or contains NaN or infinite values.
     """
     try:
         import pydicom
@@ -219,6 +226,9 @@ def save_dicom_dose(
     elif dose_arr.ndim != 3:
         raise ValueError(f"dose must be 2D or 3D, got shape {dose.shape}")
 
+    if not np.all(np.isfinite(dose_arr)):
+        raise ValueError("dose contains NaN or infinite values, which RT Dose cannot store")
+
     n_slices, rows, cols = dose_arr.shape
 
     # Clip non-physical negative dose to zero: film measurements can dip
@@ -231,8 +241,10 @@ def save_dicom_dose(
     # Little Endian transfer syntax the file is written with.
     max_dose = float(dose_arr.max())
     uint32_max = np.iinfo(np.uint32).max
-    dose_grid_scaling = max_dose / uint32_max if max_dose > 0 else 1.0
-    pixel_data = np.round(dose_arr / dose_grid_scaling).astype("<u4")
+    # Divide by the scaling as it is written (rounded to fit a DS), so that reading back is exact
+    # to one step. The rounding can push the maximum just past uint32, hence the upper clip.
+    dose_grid_scaling = _ds(max_dose / uint32_max if max_dose > 0 else 1.0)
+    pixel_data = np.clip(np.round(dose_arr / float(dose_grid_scaling)), 0, uint32_max).astype("<u4")
 
     sop_class_uid = UID(_RT_DOSE_SOP_CLASS_UID)
     sop_instance_uid = generate_uid()
@@ -269,6 +281,7 @@ def save_dicom_dose(
     ds.SeriesInstanceUID = generate_uid()
     ds.Modality = "RTDOSE"
     ds.SeriesNumber = 1
+    ds.OperatorsName = ""  # Type 2 in the RT Series module
 
     # Frame of Reference module
     ds.FrameOfReferenceUID = generate_uid()
@@ -286,17 +299,17 @@ def save_dicom_dose(
 
     # IEC 61217 beam geometry (supplementary annotation)
     if geometry is not None:
-        ds.GantryAngle = geometry.gantry_angle
-        ds.BeamLimitingDeviceAngle = geometry.collimator_angle
-        ds.PatientSupportAngle = geometry.couch_angle
+        ds.GantryAngle = _ds(geometry.gantry_angle)
+        ds.BeamLimitingDeviceAngle = _ds(geometry.collimator_angle)
+        ds.PatientSupportAngle = _ds(geometry.couch_angle)
         if geometry.beam_name:
             ds.BeamName = geometry.beam_name
 
     # Image geometry
-    ds.ImagePositionPatient = [float(x) for x in origin_mm]
+    ds.ImagePositionPatient = [_ds(x) for x in origin_mm]
     ds.ImageOrientationPatient = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
-    ds.PixelSpacing = [float(pixel_spacing_mm[0]), float(pixel_spacing_mm[1])]
-    ds.SliceThickness = float(slice_spacing_mm)
+    ds.PixelSpacing = [_ds(pixel_spacing_mm[0]), _ds(pixel_spacing_mm[1])]
+    ds.SliceThickness = _ds(slice_spacing_mm)
 
     # Image Pixel module
     ds.SamplesPerPixel = 1
@@ -329,7 +342,7 @@ def save_dicom_dose(
     if n_slices > 1:
         ds.NumberOfFrames = n_slices
         ds.FrameIncrementPointer = pydicom.tag.Tag(0x3004, 0x000C)  # GridFrameOffsetVector
-        ds.GridFrameOffsetVector = [float(i * slice_spacing_mm) for i in range(n_slices)]
+        ds.GridFrameOffsetVector = [_ds(i * slice_spacing_mm) for i in range(n_slices)]
 
     ds.PixelData = pixel_data.tobytes()
 
