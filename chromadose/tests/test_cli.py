@@ -800,3 +800,83 @@ class TestMissingLateralFile:
         assert rc == 1
         assert "nolat.json not found" in capsys.readouterr().err
         assert not outdir.exists()
+
+
+class TestAlign:
+    """--align-mm moves the reference onto the film before gamma."""
+
+    @staticmethod
+    def _dose(dx: float, dy: float) -> np.ndarray:
+        y, x = np.mgrid[0:90, 0:80].astype(float)
+        x, y = x - 40 - dx, y - 45 - dy
+        band = 2.0 * np.exp(-((y / 20) ** 4))
+        return np.asarray(band * (1 - 0.5 * np.exp(-((x - 8) ** 2 + (y - 5) ** 2) / 40)))
+
+    def _gamma(self, tmp_path: Path, *extra: str) -> int:
+        np.save(tmp_path / "film.npy", self._dose(0, 0))
+        np.save(tmp_path / "plan.npy", self._dose(4, -5))
+        return main(["gamma", "--measured", str(tmp_path / "film.npy"), "--reference",
+                     str(tmp_path / "plan.npy"), "--pixel-size", "1", *extra])
+
+    @staticmethod
+    def _pass_rate(out: str) -> float:
+        return float(out.split("Pass rate: ")[1].split("%")[0])
+
+    def test_gamma(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        assert self._gamma(tmp_path) == 0
+        out = capsys.readouterr().out
+        assert "moved" not in out
+        assert self._pass_rate(out) < 90
+
+        ref = tmp_path / "moved.npy"
+        assert self._gamma(tmp_path, "--align-mm", "10", "--save-reference", str(ref)) == 0
+        captured = capsys.readouterr()
+        assert "x -4.0 mm, y +5.0 mm" in captured.out
+        assert self._pass_rate(captured.out) > 99
+        assert "Warning" not in captured.err
+        np.testing.assert_allclose(np.load(ref)[10:-10, 10:-10], self._dose(0, 0)[10:-10, 10:-10], atol=0.02)
+
+    def test_warns_at_the_limit(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        assert self._gamma(tmp_path, "--align-mm", "2") == 0
+        assert "stopped at its limit" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("bad", ["0", "-3", "nan", "inf", "x"])
+    def test_bad_limit_is_a_usage_error(self, tmp_path: Path, bad: str) -> None:
+        with pytest.raises(SystemExit) as exc:
+            self._gamma(tmp_path, f"--align-mm={bad}")
+        assert exc.value.code == 2
+
+    def test_batch_qa_records_the_shift(self, tmp_path: Path) -> None:
+        cal = Calibration.from_arrays(
+            np.array([0, 1, 2, 4.0]), *(np.array([0.7, 0.55, 0.46, 0.35]) + k for k in (0.0, 0.05, 0.1))
+        )
+        cal.save(tmp_path / "cal.json")
+        dose = self._dose(0, 0)
+        rgb = np.stack([c.pixel(dose) for c in (cal.result.red, cal.result.green, cal.result.blue)], axis=-1)
+        film = tmp_path / "film.tif"
+        tifffile.imwrite(film, np.round(rgb * 65535).astype(np.uint16), photometric="rgb")
+        np.save(tmp_path / "plan.npy", self._dose(4, -5))
+        out = tmp_path / "out"
+        args = ["batch-qa", str(film), "--cal", str(tmp_path / "cal.json"), "--ref", str(tmp_path / "plan.npy"),
+                "--pixel-size", "1", "--outdir", str(out)]
+
+        assert main(args) == 0
+        assert (out / "summary.csv").read_text().splitlines()[0] == "film,max_dose_Gy,mean_dose_Gy,gamma_pass_rate_pct"
+
+        assert main([*args, "--align-mm", "10"]) == 0
+        header, row = (out / "summary.csv").read_text().splitlines()
+        values = dict(zip(header.split(","), row.split(","), strict=True))
+        assert float(values["dx_mm"]) == pytest.approx(-4, abs=0.1)
+        assert float(values["dy_mm"]) == pytest.approx(5, abs=0.1)
+        assert float(values["gamma_pass_rate_pct"]) > 99
+        assert (out / "film_reference.npy").exists()
+
+
+def test_batch_qa_rejects_films_with_one_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """a/film.tif and b/film.tif would both write film_dose.npy."""
+    cal = tmp_path / "cal.json"
+    cal.write_text("{}")
+    films = [str(tmp_path / d / "film.tif") for d in ("a", "b")]
+    assert main(["batch-qa", *films, "--cal", str(cal), "--outdir", str(tmp_path / "out")]) == 2
+    assert "more than one film is called film" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
