@@ -58,8 +58,33 @@ def generate_report(
 
     Returns:
         Path to the generated PDF.
+
+    Raises:
+        ValueError: If reference_dose or the gamma map shape differs from the
+            dose map shape.
+        FileNotFoundError: If the folder of output_path does not exist.
     """
     output_path = Path(output_path)
+
+    # Validate everything before PdfPages creates the file
+    if reference_dose is not None:
+        ref_shape = np.shape(reference_dose)
+        if ref_shape != tuple(dose_map.shape):
+            raise ValueError(
+                f"reference_dose shape {ref_shape} does not match "
+                f"dose_map shape {tuple(dose_map.shape)}"
+            )
+    if gamma_result is not None:
+        gamma_shape = np.shape(gamma_result.gamma_map)
+        if gamma_shape != tuple(dose_map.shape):
+            raise ValueError(
+                f"gamma map shape {gamma_shape} does not match "
+                f"dose_map shape {tuple(dose_map.shape)}"
+            )
+    if not output_path.parent.is_dir():
+        raise FileNotFoundError(
+            f"Output folder does not exist: {output_path.parent}"
+        )
 
     with PdfPages(str(output_path)) as pdf:
         # Page 1: Dose map + summary

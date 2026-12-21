@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from chromadose.analysis.gamma import gamma_2d
 from chromadose.analysis.profiles import (
@@ -115,3 +116,31 @@ def test_report_with_all_nan_dose_map_shows_na(tmp_path):
         warnings.simplefilter("error")
         out = generate_report(tmp_path / "nan.pdf", dm)
     assert out.exists() and out.stat().st_size > 0
+
+
+class TestReportValidation:
+    def test_reference_shape_mismatch(self) -> None:
+        dm = _make_dose_map()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "r.pdf"
+            with pytest.raises(ValueError, match=r"\(10, 10\).*\(20, 30\)"):
+                generate_report(path, dm, reference_dose=np.zeros((10, 10)))
+            assert not path.exists()
+
+    def test_gamma_shape_mismatch(self) -> None:
+        dm = _make_dose_map()
+        small = np.ones((10, 10))
+        gamma = gamma_2d(small, small, dose_criteria=3.0, distance_criteria_mm=3.0)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "r.pdf"
+            with pytest.raises(ValueError, match="gamma map shape"):
+                generate_report(path, dm, gamma_result=gamma)
+            assert not path.exists()
+
+    def test_missing_output_folder(self) -> None:
+        dm = _make_dose_map()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "nope" / "r.pdf"
+            with pytest.raises(FileNotFoundError, match="nope"):
+                generate_report(path, dm)
+            assert not path.parent.exists()

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `gamma_2d` ignores NaN voxels in the reference dose: they are not evaluated, are left out of the maximum used for the dose criterion and threshold, and are not in the pass-rate denominator. A reference that is entirely NaN raises `ValueError`. Before, a single NaN made the maximum NaN and nothing was evaluated (#112).
 
 ### Fixed
+- `generate_report` raises `ValueError` when `reference_dose` or the gamma map does not have the dose map's shape, and `FileNotFoundError` when the output folder does not exist, before any file is created. Before, a misaligned reference gave a plausible but wrong PDF (#124).
 - `load_tiff_averaged` raises `ValueError` listing the files and their DPI when the scans differ in DPI (0.5 % tolerance), instead of keeping the first scan's DPI and giving a wrong pixel size; the result is marked `dpi_assumed` if any input was (#123).
 - Float RGB TIFFs are scaled by one factor for all channels. Before, each channel was divided by 65535 only if its own maximum exceeded 1.0, so a dark channel of a 16-bit-count float scan stayed unscaled next to the other two (#117).
 - `DoseProfile` raises `ValueError` unless `position_mm` and `dose` are 1-D, equally long and non-empty, and `compare_profiles` raises `ValueError` for an evaluated profile with fewer than 2 points, instead of obscure numpy and scipy errors later (#114).
