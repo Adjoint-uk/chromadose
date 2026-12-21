@@ -16,6 +16,16 @@ _HAS_PYDICOM = importlib.util.find_spec("pydicom") is not None
 requires_pydicom = pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
 
 
+def _decimal_string_lengths(dataset) -> list[int]:  # type: ignore[no-untyped-def]
+    """Length as written of every DS value in the dataset, sequences included."""
+    lengths = []
+    for element in dataset.iterall():
+        if element.VR == "DS":
+            values = element.value if element.VM > 1 else [element.value]
+            lengths += [len(getattr(v, "original_string", str(v))) for v in values]
+    return lengths
+
+
 class TestRTDose:
     def _make_rtdose(self) -> RTDose:
         """Create a synthetic RT Dose object."""
@@ -375,6 +385,47 @@ class TestDicomDoseConformance:
         assert ds.DoseUnits == "GY"
         assert ds.DoseType == "PHYSICAL"
         assert len(ds.GridFrameOffsetVector) == int(ds.NumberOfFrames) == 3
+
+    @pytest.mark.parametrize("max_dose", [2.0, 3.13, 1e-3, 71.7])
+    def test_decimal_strings_fit_and_dose_survives(self, tmp_path, max_dose) -> None:  # type: ignore[no-untyped-def]
+        """No decimal string (DS) may exceed 16 characters, and rounding them must not cost dose."""
+        import pydicom
+
+        from chromadose.core.types import BeamGeometry
+
+        dose = np.random.default_rng(0).random((3, 8, 9)) * max_dose
+        dose[0, 0, 0] = max_dose
+        out = tmp_path / "ds.dcm"
+        save_dicom_dose(
+            dose,
+            out,
+            pixel_spacing_mm=(25.4 / 72, 25.4 / 72),
+            origin_mm=(-100 / 3, 1 / 3, -1e-7 / 3),
+            slice_spacing_mm=1 / 3,
+            referenced_plan_sop_instance_uid="1.2.3",
+            geometry=BeamGeometry(gantry_angle=100 / 3, collimator_angle=1 / 3, couch_angle=2 / 3),
+        )
+
+        lengths = _decimal_string_lengths(pydicom.dcmread(str(out)))
+        assert len(lengths) > 10
+        assert max(lengths) <= 16
+        np.testing.assert_allclose(load_dicom_dose(out).dose, dose, rtol=0, atol=max_dose * 1e-9)
+
+    def test_operators_name_present(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """OperatorsName is Type 2 in the RT Series module: present, may be empty."""
+        import pydicom
+
+        out = tmp_path / "op.dcm"
+        save_dicom_dose(np.ones((4, 4)), out, referenced_plan_sop_instance_uid="1.2.3")
+        assert "OperatorsName" in pydicom.dcmread(str(out))
+
+    @pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+    def test_non_finite_dose_rejected(self, tmp_path, bad) -> None:  # type: ignore[no-untyped-def]
+        dose = np.ones((4, 4))
+        dose[1, 2] = bad
+        with pytest.raises(ValueError, match="NaN or infinite"):
+            save_dicom_dose(dose, tmp_path / "bad.dcm")
+        assert not (tmp_path / "bad.dcm").exists()
 
     def test_non_ascii_patient_name_roundtrip(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         import pydicom
