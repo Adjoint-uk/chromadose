@@ -73,6 +73,25 @@ class TestAveraged:
         scan = load_tiff_averaged([_write(tmp_path / f"{i}.tif") for i in range(2)])
         assert scan.dpi_assumed
 
+    def test_mixed_dpi_raises_naming_files_and_values(self, tmp_path: Path) -> None:
+        a = _write(tmp_path / "a.tif", resolution=(72, 72), resolutionunit="INCH")
+        b = _write(tmp_path / "b.tif", resolution=(150, 150), resolutionunit="INCH")
+        with pytest.raises(ValueError, match=r"a\.tif: 72 dpi.*b\.tif: 150 dpi"):
+            load_tiff_averaged([a, b])
+
+    def test_tiny_dpi_difference_is_tolerated(self, tmp_path: Path) -> None:
+        a = _write(tmp_path / "a.tif", resolution=(150, 150), resolutionunit="INCH")
+        b = _write(tmp_path / "b.tif", resolution=(150.2, 150.2), resolutionunit="INCH")
+        assert load_tiff_averaged([a, b]).dpi == pytest.approx(150.0, rel=1e-2)
+
+    def test_assumed_flag_if_any_input_assumed(self, tmp_path: Path) -> None:
+        # one scan carries 72 dpi, the other has no resolution (assumed 72)
+        a = _write(tmp_path / "a.tif", resolution=(72, 72), resolutionunit="INCH")
+        b = _write(tmp_path / "b.tif")
+        scan = load_tiff_averaged([a, b])
+        assert scan.dpi == pytest.approx(72.0)
+        assert scan.dpi_assumed
+
 
 class TestChannelCount:
     def test_single_channel_axis_is_grayscale(self, tmp_path: Path) -> None:
