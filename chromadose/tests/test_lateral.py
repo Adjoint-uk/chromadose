@@ -251,3 +251,21 @@ def test_no_warning_inside_range() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         lc.apply(film)
+
+
+class TestLoadErrors:
+    def test_not_json(self, tmp_path) -> None:
+        path = tmp_path / "lat.json"
+        path.write_text("not json {")
+        with pytest.raises(ValueError, match="lat.json"):
+            LateralCorrection.load(path)
+
+    def test_missing_key(self, tmp_path) -> None:
+        lc = LateralCorrection.fit(POSITIONS, _commissioning(noise=1e-4))
+        data = lc.to_dict()
+        key = "nodes_mm"
+        del data[key]
+        path = tmp_path / "lat.json"
+        path.write_text(json.dumps(data))
+        with pytest.raises(ValueError, match=rf"lat.json.*{key}"):
+            LateralCorrection.load(path)

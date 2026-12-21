@@ -285,8 +285,24 @@ class MultigaussianCalibration:
 
     @classmethod
     def load(cls, path: str | Path) -> MultigaussianCalibration:
-        """Load from a JSON file written by :meth:`save`."""
-        return cls.from_dict(json.loads(Path(path).read_text()))
+        """Load from a JSON file written by :meth:`save`.
+
+        Raises:
+            ValueError: If the file is not valid JSON or lacks a required key.
+        """
+        path = Path(path)
+        try:
+            data = json.loads(path.read_text())
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{path} is not a valid multigaussian calibration file (not JSON): {exc}") from exc
+        try:
+            return cls.from_dict(data)
+        except KeyError as exc:
+            raise ValueError(
+                f"{path} is not a valid multigaussian calibration file: missing key {exc.args[0]!r}"
+            ) from exc
+        except (TypeError, AttributeError) as exc:
+            raise ValueError(f"{path} is not a valid multigaussian calibration file: {exc}") from exc
 
     @classmethod
     def from_film_rois(
