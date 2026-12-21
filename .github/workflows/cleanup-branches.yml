@@ -1,6 +1,6 @@
 name: Clean up merged agent branches
 
-# Deletes temporary agent branches (claude/*) once their work is on main.
+# Deletes temporary agent branches (claude/*, codex/*) once their work is on main.
 # "Automatically delete head branches" covers branches merged through a PR;
 # this catches the rest: squash-merged branches whose SHAs were rewritten,
 # and branches pushed and landed without a PR.
@@ -61,7 +61,7 @@ jobs:
           if [ -n "${BRANCHES}" ]; then
             candidates="${BRANCHES}"
           else
-            candidates=$(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/claude/')
+            candidates=$(git for-each-ref --format='%(refname:lstrip=3)' 'refs/remotes/origin/claude/' 'refs/remotes/origin/codex/')
           fi
 
           for b in $candidates; do
