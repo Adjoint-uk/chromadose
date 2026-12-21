@@ -106,3 +106,19 @@ def test_valid_inputs_unchanged_and_nan_accepted(maps, tmp_path) -> None:
     code = main(["gamma", "--measured", str(nan_path), "--reference", maps["good"],
                  "--pixel-size", "1", "-o", str(out)])
     assert code == 0 and out.exists()
+
+
+@pytest.mark.parametrize("content", ["not json {", '{"format": "chromadose-lateral-1"}'])
+def test_solve_bad_lateral_file_is_one_line_error(content, tmp_path, capsys) -> None:
+    from .test_cli import _write_calibration, _write_synthetic_film
+
+    film = tmp_path / "film.tif"
+    _write_synthetic_film(film, np.full((4, 4), 2.0))
+    cal = tmp_path / "cal.json"
+    _write_calibration(cal)
+    lat = tmp_path / "lat.json"
+    lat.write_text(content)
+    code, err = _run(["solve", "--film", str(film), "--cal", str(cal), "--lateral", str(lat),
+                      "-o", str(tmp_path / "out.npy")], capsys)
+    assert code == 1
+    assert err.startswith("Error:") and err.count("\n") == 1 and str(lat) in err

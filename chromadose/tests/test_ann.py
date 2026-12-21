@@ -97,6 +97,7 @@ class TestANNSolver:
         ann_cal.fit(pixels, doses)
 
         from chromadose.calibration import Calibration
+
         cal = Calibration.from_arrays(
             doses=CALIBRATION_DOSES,
             red_pixels=KNOWN_RED.pixel(CALIBRATION_DOSES),
@@ -142,9 +143,7 @@ class TestANNPersistence:
             blue_pixels=KNOWN_BLUE.pixel(CALIBRATION_DOSES),
         ).result
         d = np.array([[0.5, 2.0, 4.0], [6.0, 8.0, 1.0]])
-        film = FilmScan(
-            red=KNOWN_RED.pixel(d), green=KNOWN_GREEN.pixel(d), blue=KNOWN_BLUE.pixel(d)
-        )
+        film = FilmScan(red=KNOWN_RED.pixel(d), green=KNOWN_GREEN.pixel(d), blue=KNOWN_BLUE.pixel(d))
         a = ANNSolver(ann).solve(film, cal)
         b = ANNSolver(loaded).solve(film, cal)
         np.testing.assert_allclose(b.dose, a.dose, rtol=1e-12)
@@ -212,3 +211,19 @@ def test_ann_fit_rejects_bad_inputs(pixels, doses, name):
 def test_ann_predict_before_fit_raises_value_error():
     with pytest.raises(ValueError, match="not been fitted"):
         ANNCalibration().predict(np.ones((2, 3)))
+
+
+class TestANNLoadErrors:
+    def test_not_json(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        path = tmp_path / "ann.json"
+        path.write_text("not json {")
+        with pytest.raises(ValueError, match="ann.json"):
+            ANNCalibration.load(path)
+
+    def test_missing_key(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        data = TestANNPersistence()._trained().to_dict()
+        del data["n_ensemble"]
+        path = tmp_path / "ann.json"
+        path.write_text(json.dumps(data))
+        with pytest.raises(ValueError, match=r"ann.json.*n_ensemble"):
+            ANNCalibration.load(path)
