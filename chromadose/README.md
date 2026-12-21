@@ -28,7 +28,7 @@ Modern multichannel radiochromic film dosimetry in Python.
 | **Multigaussian** | Mendez et al. (2018) | MLE on multivariate Gaussian N(mu(D), Sigma(D)) |
 | **ANN** | Chang et al. (2025) | Neural network with ensemble uncertainty |
 
-As far as we know, the Multigaussian implementation is the first open-source version of this method. It has been checked on simulated films; validation on measured films is still to come.
+As far as we know, the Multigaussian implementation is the first open-source version of this method. It has been checked on simulated films and on [one measured sample film](https://github.com/Adjoint-uk/chromadose/blob/main/chromadose/benchmarks/measured_film.md); proper validation on measured films is still to come.
 
 ## Quick Start
 
