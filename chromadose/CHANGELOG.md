@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `Calibration` warns when a film with more dose is not darker than the one before it in the red channel, naming the two doses. Doses listed in a different order from the films used to give a wrong calibration without a clear message.
+- `batch-qa` stops with an error when two films have the same file name. Before, the second film's dose and gamma maps silently replaced the first's.
 - `save_dicom_dose` and `save_dicom_sr` write numbers that fit DICOM's 16-character limit, and the empty attributes the standard requires (`OperatorsName`; `ReferencedPerformedProcedureStepSequence` and `PerformedProcedureCodeSequence`). Every exported RT Dose file broke the limit in `DoseGridScaling`. `dciodvfy` now reports no errors for either, given a referenced RT Plan. The doses read back are unchanged.
 - `save_dicom_dose` raises `ValueError` for a dose with NaN or infinite values. Before, one NaN was stored as about 2,000,000,000 Gy and rounded every other dose in the file to whole Gy, without an error.
 - `register_auto` finds the shift when the dose reaches the edge of the image. Before, it returned exactly (0, 0, 0) without warning in that case, so the film was compared unregistered: the zeros filled in outside the image made the cost jump at any movement. Fields that lie inside the image are unaffected.
@@ -33,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Loading a TIFF with one or two channels no longer fails with a bare `IndexError`: a single-channel (H, W, 1) array loads as grayscale and a two-channel array raises a `ValueError` asking for an RGB or grayscale scan (#98).
 
 ### Added
+- `chromadose gamma` and `batch-qa` take `--align-mm MAX`, which moves the reference onto the film before gamma and reports the shift; `gamma --save-reference` keeps the moved reference for `report` and `export-sr`. On the sample film in this repo, 3%/3mm gamma goes from 43% (centred) to 99.9% (moved 1.7 mm, 8.0 mm and 0.8 degrees). Off by default, because it hides a real setup error of that size.
 - `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
   coordinates: the dose axes come from the RT Dose `ImagePositionPatient`
   (centre of the first voxel, DICOM PS3.3 C.7.6.2.1.1) and the film axes from
