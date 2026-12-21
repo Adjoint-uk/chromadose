@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `benchmarks/measured_film.py` checks every dose solver on one real scanned film with a known dose and a treatment plan. Results and limits are in `benchmarks/measured_film.md`. It is one sample film, not a validation.
+- The `DoseMap.uncertainty` documentation says what the value means for each method, and that it never includes calibration error.
 
 ### Changed
 - `ANNCalibration.fit` computes its gradient by backpropagation instead of one forward pass per weight, about 20 times faster in a small benchmark (8 hidden neurons, 500 iterations: 2.6 s to 0.1 s). Fitted weights differ slightly from earlier versions because the old gradient was approximate; the file format is unchanged (#120).

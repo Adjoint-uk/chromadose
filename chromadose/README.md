@@ -105,7 +105,7 @@ pip install chromadose[dev]      # Development tools
 ## Features
 
 - **4 dosimetry methods** with a unified API
-- **Uncertainty estimation** built into every method
+- **Uncertainty estimation** built into every method: pixel noise, channel disagreement or ensemble spread, depending on the method. Calibration error is not included
 - **2D gamma analysis** (Low 1998) with global/local dose criteria
 - **Dose profiles** — row, column, or arbitrary line extraction
 - **Film-to-TPS registration** — automatic or manual rigid alignment

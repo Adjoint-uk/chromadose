@@ -26,6 +26,18 @@ The nine choices use a third of the strip width for the calibration and a third 
 about 3 %, is as large as the differences between the first five methods, so this film does not rank them.
 On the unexposed strip every method reads 0.001 Gy or less.
 
+To separate pixel noise from an error in the dose itself, this table counts pixels within the stated uncertainty of the
+strip's **own mean**. A standard uncertainty of the pixel noise should give about 68 %.
+
+| Method | 0.692 Gy | 1.383 Gy | 3.688 Gy | 3.13 Gy (check) |
+|---|---|---|---|---|
+| Micke | 19 % | 15 % | 15 % | 26 % |
+| Mayer | 43 % | 31 % | 29 % | 36 % |
+| Weighted | 63 % | 67 % | 63 % | 60 % |
+| Smoothed | 31 % | 35 % | 39 % | 26 % |
+| Multigaussian | 72 % | 70 % | 70 % | 53 % |
+| ANN | 100 % | 84 % | 15 % | 97 % |
+
 ## 2. Treatment film against the plan
 
 Absolute dose on a 1 mm grid, global gamma, points above 10 % of the plan maximum. The plan was aligned to the film with
@@ -49,9 +61,11 @@ Without alignment the 3 %/3 mm rate is 35 to 37 % for every method.
   choice of area.
 - **Do not use the ANN with a calibration this small.** Four doses leave it free to go wrong between them: here it
   reads 6 to 11 % high.
-- **The stated per-pixel uncertainty is too small for most methods.** For a standard uncertainty about 68 % of pixels
-  should fall within it. For Micke and Mayer it only measures how well the channels agree, and none of the methods
-  includes the error of the calibration itself.
+- **Only Weighted and Multigaussian state a per-pixel uncertainty that matches the pixel noise** (60 to 72 % of pixels,
+  except 53 % for Multigaussian on the check strip). Smoothed states a third to a half of what is seen. For Micke and Mayer
+  the value only measures how well the channels agree, and it is much smaller than the noise.
+- **No method includes the error of the calibration itself.** That is why fewer pixels fall within the uncertainty of the
+  known dose (first table) than of the strip's own mean. Do not read the uncertainty map as the total dose uncertainty.
 
 ## What it does not show
 

@@ -91,6 +91,15 @@ def main() -> None:
         print(f"{name:14s} {r.dose.mean():8.3f} {100 * (r.dose.mean() / CHECK_DOSE - 1):+8.2f} {r.dose.std():12.3f} "
               f"{np.median(r.uncertainty):12.3f} {inside:10.0%} {zero:19.4f}")
 
+    print("\n   Pixels within the stated uncertainty of the strip's own mean (68 % expected)")
+    exposed = [d for d in sorted(CAL_ROWS) if d > 0]
+    print(f"   {'':14s} " + " ".join(f"{d:>9.3f}" for d in exposed) + f" {CHECK_DOSE:>9.2f} (check)")
+    for name, solver in solvers.items():
+        maps = [solver.solve(crop(cal_film, CAL_ROWS[d], CAL_COLS), curves.result) for d in exposed]
+        maps.append(solver.solve(strip, curves.result))
+        covered = [np.mean(np.abs(r.dose - r.dose.mean()) <= r.uncertainty) for r in maps]
+        print(f"   {name:14s} " + " ".join(f"{c:>9.0%}" for c in covered))
+
     print("\n   Error % when the calibration and check areas are each cut to a third of the strip (9 combinations)")
     thirds = [slice(a, a + 73) for a in (0, 73, 147)]
     errors: dict[str, list[float]] = {m: [] for m in METHODS}
