@@ -16,6 +16,9 @@ _UINT16_MAX = 65535.0
 # Used when a TIFF carries no usable resolution; FilmScan.dpi_assumed is then True.
 _DEFAULT_DPI = 72.0
 
+# Relative tolerance when checking that averaged scans share one DPI.
+_DPI_RTOL = 0.005
+
 # TIFF ResolutionUnit values (tag 296).
 _RESUNIT_INCH = 2
 _RESUNIT_CENTIMETER = 3
@@ -49,7 +52,10 @@ def load_tiff(path: str | Path) -> FilmScan:
 def load_tiff_averaged(paths: list[str | Path]) -> FilmScan:
     """Load multiple TIFF scans and average them to reduce noise.
 
-    All images must have the same dimensions.
+    All images must have the same dimensions and the same DPI (within 0.5 %);
+    scans at different resolutions would give a wrong pixel size, so they raise
+    ``ValueError`` rather than being resampled. The result is marked
+    ``dpi_assumed`` if any input was.
 
     Parameters:
         paths: List of paths to TIFF files of the same film.
@@ -67,12 +73,22 @@ def load_tiff_averaged(paths: list[str | Path]) -> FilmScan:
     if len(shapes) > 1:
         raise ValueError(f"All scans must have the same dimensions, got: {shapes}")
 
+    # Verify all same resolution (a mixed set would give a wrong mm per pixel)
+    ref_dpi = scans[0].dpi
+    if any(not np.isclose(s.dpi, ref_dpi, rtol=_DPI_RTOL) for s in scans):
+        listing = ", ".join(f"{Path(p).name}: {s.dpi:g} dpi" for p, s in zip(paths, scans))
+        raise ValueError(f"All scans must have the same DPI, got: {listing}")
+
     red = np.mean([s.red for s in scans], axis=0)
     green = np.mean([s.green for s in scans], axis=0)
     blue = np.mean([s.blue for s in scans], axis=0)
 
     return FilmScan(
-        red=red, green=green, blue=blue, dpi=scans[0].dpi, dpi_assumed=scans[0].dpi_assumed
+        red=red,
+        green=green,
+        blue=blue,
+        dpi=scans[0].dpi,
+        dpi_assumed=any(s.dpi_assumed for s in scans),
     )
 
 
