@@ -52,15 +52,20 @@ chromadose solve \
 
 Options:
 
-- `--method`: `micke` (default) or `mayer`
+- `--method`: `micke` (default), `mayer`, `weighted`, `smoothed`, `multigaussian` or `ann`
 - `--plot`: display the dose map
 - `--lateral`, `--lateral-origin-mm`, `--lateral-axis`: apply a lateral scanner correction to the film first (also on `calibrate` and `batch-qa`)
 
-!!! note
-    The Multigaussian and ANN methods need dedicated calibration objects
-    (`MultigaussianCalibration` / `ANNCalibration`) rather than the
-    rational-function fit stored in a calibration JSON, so they are available
-    through the [Python API](api.md) rather than the CLI.
+Methods and the calibration file each one takes:
+
+| `--method` | `--cal` |
+|---|---|
+| `micke`, `mayer`, `weighted`, `smoothed` | the JSON written by `chromadose calibrate` |
+| `multigaussian` | the JSON saved by `MultigaussianCalibration.save` |
+| `ann` | the JSON saved by `ANNCalibration.save` |
+
+`chromadose calibrate` does not make the last two files: create them with the [Python API](api.md). Loading the wrong
+kind of file stops with an error. `batch-qa` takes the first four methods only.
 
 ### `chromadose gamma`
 
@@ -122,7 +127,7 @@ chromadose batch-qa *.tif \
 Options:
 
 - `--cal`: calibration JSON (required)
-- `--method`: `micke` (default) or `mayer`
+- `--method`: `micke` (default), `mayer`, `weighted` or `smoothed`
 - `--ref`: shared reference dose, either a NumPy `.npy` array (already on the
   film grid) or a DICOM RT Dose file (resampled to the film grid, using the
   maximum-dose slice). Omit to solve without gamma analysis.
