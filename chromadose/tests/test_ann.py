@@ -1,12 +1,13 @@
 """Tests for the ANN (neural network) dose solver."""
 
 import json
+import time
 
 import numpy as np
 import pytest
 
 from chromadose.core.types import CalibrationResult, FilmScan
-from chromadose.methods.ann import ANNCalibration, ANNSolver, ANNWeights, _forward
+from chromadose.methods.ann import ANNCalibration, ANNSolver, ANNWeights, _forward, _loss_and_grad
 
 from .conftest import KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE, CALIBRATION_DOSES
 
@@ -65,7 +66,47 @@ class TestForward:
         assert np.all(out >= 0)
 
 
+class TestGradient:
+    @pytest.mark.parametrize("seed", [0, 1, 2])
+    def test_matches_central_finite_difference(self, seed: int) -> None:
+        rng = np.random.default_rng(seed)
+        w = ANNWeights.random_init(n_hidden=6, seed=seed)
+        # Non-zero biases exercise their gradients; b3 keeps the output ReLU open.
+        w.b1, w.b2, w.b3 = rng.normal(0, 0.3, 6), rng.normal(0, 0.3, 6), np.array([3.0])
+        rgb, target = rng.normal(size=(40, 3)), rng.random(40)
+        vec = w.to_vector()
+        _, grad = _loss_and_grad(rgb, target, w)
+
+        eps = 1e-6
+        numeric = np.empty_like(vec)
+        for j in range(vec.size):
+            losses = []
+            for step in (eps, -eps):
+                moved = vec.copy()
+                moved[j] += step
+                pred = _forward(rgb, ANNWeights.from_vector(moved, n_hidden=6))
+                losses.append(np.mean((pred - target) ** 2))
+            numeric[j] = (losses[0] - losses[1]) / (2 * eps)
+        assert np.linalg.norm(grad) > 0
+        assert np.linalg.norm(grad - numeric) / np.linalg.norm(numeric) < 1e-5
+
+    def test_loss_is_the_mean_squared_error_of_forward(self) -> None:
+        rng = np.random.default_rng(3)
+        w = ANNWeights.random_init(n_hidden=5, seed=3)
+        rgb, target = rng.normal(size=(20, 3)), rng.random(20)
+        loss, _ = _loss_and_grad(rgb, target, w)
+        assert loss == pytest.approx(float(np.mean((_forward(rgb, w) - target) ** 2)))
+
+
 class TestANNCalibration:
+    def test_small_fit_is_fast_and_learns(self) -> None:
+        pixels, doses = _make_training_data(n_per_dose=30)
+        start = time.perf_counter()
+        ann = ANNCalibration(n_hidden=8, n_ensemble=1).fit(pixels, doses)
+        assert time.perf_counter() - start < 5.0
+        rmse = float(np.sqrt(np.mean((ann.predict(pixels)[0] - doses) ** 2)))
+        assert rmse < 0.5  # Gy, for doses of 0 to 9 Gy
+
     def test_fit_and_predict(self) -> None:
         """ANN should be trainable and produce predictions."""
         pixels, doses = _make_training_data(n_per_dose=30)

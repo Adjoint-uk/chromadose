@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `ANNCalibration.fit` computes its gradient by backpropagation instead of one forward pass per weight, about 20 times faster in a small benchmark (8 hidden neurons, 500 iterations: 2.6 s to 0.1 s). Fitted weights differ slightly from earlier versions because the old gradient was approximate; the file format is unchanged (#120).
 - `gamma_2d` ignores NaN voxels in the reference dose: they are not evaluated, are left out of the maximum used for the dose criterion and threshold, and are not in the pass-rate denominator. A reference that is entirely NaN raises `ValueError`. Before, a single NaN made the maximum NaN and nothing was evaluated (#112).
 
 ### Fixed
