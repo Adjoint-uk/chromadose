@@ -2,12 +2,29 @@
 
 import numpy as np
 import pytest
+from numpy.typing import NDArray
 
 from chromadose.analysis.registration import (
     apply_rigid_transform,
     register_auto,
     register_manual,
 )
+
+
+def _band_with_cold_spots(
+    dx: float, dy: float, angle_deg: float, reaches_edge: bool
+) -> NDArray[np.floating]:
+    """2 Gy band with two cold spots, moved analytically so nothing is lost at the edges."""
+    yy, xx = np.mgrid[0:120, 0:100].astype(np.float64)
+    t = np.deg2rad(angle_deg)
+    x = np.cos(t) * (xx - 50 - dx) + np.sin(t) * (yy - 60 - dy)
+    y = -np.sin(t) * (xx - 50 - dx) + np.cos(t) * (yy - 60 - dy)
+    dose = 2.0 * np.exp(-((y / 25) ** 4))
+    if not reaches_edge:
+        dose = dose * np.exp(-((x / 30) ** 4))
+    cold = 0.4 * np.exp(-((x - 12) ** 2 + (y - 8) ** 2) / 60)
+    cold = cold + 0.3 * np.exp(-((x + 15) ** 2 + (y + 5) ** 2) / 90)
+    return np.asarray(dose * (1 - cold))
 
 
 class TestRigidTransform:
@@ -57,6 +74,22 @@ class TestAutoRegistration:
         # Should recover approximately -3mm, -2mm shift
         np.testing.assert_allclose(result.dx_mm, -3.0, atol=1.0)
         np.testing.assert_allclose(result.dy_mm, -2.0, atol=1.0)
+
+    @pytest.mark.parametrize("shift", [(2.3, 1.5, 0.8), (-4.0, 3.0, -2.0), (0.6, -5.0, 1.5)])
+    @pytest.mark.parametrize("field_reaches_edge", [False, True])
+    def test_recovers_shift_when_field_reaches_the_edge(
+        self, field_reaches_edge: bool, shift: tuple[float, float, float]
+    ) -> None:
+        """A dose band cut off by the film edge must not stop the optimizer at zero shift."""
+        ref = _band_with_cold_spots(0.0, 0.0, 0.0, field_reaches_edge)
+        evaluated = _band_with_cold_spots(*shift, field_reaches_edge)
+
+        result = register_auto(ref, evaluated, max_shift_mm=10.0)
+
+        assert (result.dx_mm, result.dy_mm, result.angle_deg) != (0.0, 0.0, 0.0)
+        inner = (slice(10, -10), slice(10, -10))
+        assert np.abs(evaluated - ref)[inner].max() > 0.2
+        assert np.abs(result.registered - ref)[inner].max() < 0.02
 
     def test_shape_mismatch_raises(self) -> None:
         ref = np.ones((10, 10))

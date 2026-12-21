@@ -13,6 +13,7 @@ The registration model supports rigid transformations (translation + rotation).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -74,6 +75,17 @@ def apply_rigid_transform(
     Returns:
         Transformed image, same shape, with zeros at out-of-bounds regions.
     """
+    return _transform(image, dx_px, dy_px, angle_deg, mode="constant")
+
+
+def _transform(
+    image: NDArray[np.floating],
+    dx_px: float,
+    dy_px: float,
+    angle_deg: float,
+    mode: Literal["constant", "nearest"],
+) -> NDArray[np.floating]:
+    """`apply_rigid_transform` with a choice of out-of-bounds values (zero or the nearest edge pixel)."""
     _check_image("image", image)
     H, W = image.shape
     cy, cx = H / 2.0, W / 2.0
@@ -93,7 +105,7 @@ def apply_rigid_transform(
     src_y = cos_a * yc - sin_a * xc + cy
     src_x = sin_a * yc + cos_a * xc + cx
 
-    return map_coordinates(image, [src_y, src_x], order=1, mode="constant", cval=0.0)
+    return map_coordinates(image, [src_y, src_x], order=1, mode=mode, cval=0.0)
 
 
 def register_auto(
@@ -138,7 +150,9 @@ def register_auto(
 
     def cost(params: NDArray[np.floating]) -> float:
         dx_px, dy_px, angle = params
-        transformed = apply_rigid_transform(evaluated, dx_px, dy_px, angle)
+        # Repeat the edge pixels rather than fill with zeros: with zeros, a field that reaches
+        # the image edge makes the cost jump at any shift, and the optimizer never leaves (0, 0, 0).
+        transformed = _transform(evaluated, dx_px, dy_px, angle, mode="nearest")
         diff = (reference - transformed)[mask]
         return float(np.mean(diff ** 2))
 
