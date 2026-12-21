@@ -33,7 +33,7 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy.optimize import minimize
 
-from chromadose.core.types import CalibrationResult, DoseMap, FilmScan
+from chromadose.core.types import CalibrationResult, DoseMap, FilmScan, check_doses, check_finite_rows
 
 _TYPE = "ann"
 _VERSION = 1
@@ -113,6 +113,14 @@ class ANNWeights:
         )
 
 
+def _check_positive_int(name: str, value: object) -> None:
+    """Raise ``ValueError`` unless ``value`` is an integer >= 1."""
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)):
+        raise ValueError(f"{name} must be an integer, got {value!r}")
+    if value < 1:
+        raise ValueError(f"{name} must be >= 1, got {value}")
+
+
 def _relu(x: NDArray[np.floating]) -> NDArray[np.floating]:
     return np.maximum(0, x)
 
@@ -150,6 +158,9 @@ class ANNCalibration:
         max_iter: int = 500,
         seed: int = 42,
     ) -> None:
+        _check_positive_int("n_hidden", n_hidden)
+        _check_positive_int("n_ensemble", n_ensemble)
+        _check_positive_int("max_iter", max_iter)
         self.n_hidden = n_hidden
         self.n_ensemble = n_ensemble
         self.max_iter = max_iter
@@ -170,6 +181,19 @@ class ANNCalibration:
         Returns:
             self, for method chaining.
         """
+        pixels = np.asarray(pixels, dtype=np.float64)
+        doses = np.asarray(doses, dtype=np.float64)
+        if pixels.ndim != 2 or pixels.shape[1] != 3:
+            raise ValueError(f"pixels must have shape (N, 3), got {pixels.shape}")
+        if doses.ndim != 1 or doses.shape[0] != pixels.shape[0]:
+            raise ValueError(
+                f"doses must have shape ({pixels.shape[0]},) to match pixels, got {doses.shape}"
+            )
+        if pixels.shape[0] < 2:
+            raise ValueError(f"pixels and doses need at least 2 points, got {pixels.shape[0]}")
+        check_finite_rows("pixels", pixels)
+        check_doses(doses)
+
         self.ensemble = []
         rng = np.random.default_rng(self.seed)
 
@@ -238,6 +262,8 @@ class ANNCalibration:
         Returns:
             Tuple of (mean_dose, uncertainty) each shape (N,).
         """
+        if not self.ensemble:
+            raise ValueError("this ANN calibration has not been fitted; call fit() first")
         pixels_norm = (pixels - self._pixel_mean) / self._pixel_std
 
         predictions = np.array([
