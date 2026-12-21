@@ -7,14 +7,17 @@ name: Clean up merged agent branches
 #
 # A branch is deleted only when all of these hold:
 #   - it has no open pull request
-#   - its last commit is at least MIN_AGE_DAYS old
-#   - its work is on main: the tip is an ancestor of main, OR a merged PR has
-#     this exact tip as its head, OR every commit on it is patch-equivalent
-#     to a commit on main (git cherry)
+#   - a merged PR has this exact tip as its head (deleted on the next hourly
+#     run), OR, once its last commit is at least MIN_AGE_DAYS old, the tip is
+#     an ancestor of main or every commit on it is patch-equivalent to a
+#     commit on main (git cherry)
+#
+# Runs hourly because PRs merged by github-actions[bot] neither trigger
+# workflows nor get GitHub's own "delete head branch on merge".
 
 on:
   schedule:
-    - cron: "17 3 * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
       branches:
@@ -74,17 +77,18 @@ jobs:
             open=$(gh api "repos/$REPO/pulls?state=open&head=${REPO%%/*}:$b" --jq 'length')
             if [ "$open" != "0" ]; then echo "skip $b: open PR"; continue; fi
 
-            age_days=$(( (now - $(git log -1 --format=%ct "$ref")) / 86400 ))
-            if [ "$age_days" -lt "$MIN_AGE_DAYS" ]; then echo "skip $b: last commit ${age_days}d ago"; continue; fi
-
             why=""
-            if git merge-base --is-ancestor "$ref" "$main"; then
-              why="ancestor of main"
-            elif [ "$(gh api "repos/$REPO/pulls?state=closed&head=${REPO%%/*}:$b" \
-                      --jq "[.[] | select(.merged_at != null and .head.sha == \"$tip\")] | length")" != "0" ]; then
+            if [ "$(gh api "repos/$REPO/pulls?state=closed&head=${REPO%%/*}:$b" \
+                    --jq "[.[] | select(.merged_at != null and .head.sha == \"$tip\")] | length")" != "0" ]; then
               why="merged PR with this head"
-            elif [ -z "$(git cherry "$main" "$ref" | grep '^+' || true)" ]; then
-              why="all commits already on main"
+            else
+              age_days=$(( (now - $(git log -1 --format=%ct "$ref")) / 86400 ))
+              if [ "$age_days" -lt "$MIN_AGE_DAYS" ]; then echo "skip $b: last commit ${age_days}d ago, no merged PR at this tip"; continue; fi
+              if git merge-base --is-ancestor "$ref" "$main"; then
+                why="ancestor of main"
+              elif [ -z "$(git cherry "$main" "$ref" | grep '^+' || true)" ]; then
+                why="all commits already on main"
+              fi
             fi
 
             if [ -z "$why" ]; then echo "keep $b: has work not on main"; continue; fi
