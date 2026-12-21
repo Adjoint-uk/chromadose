@@ -81,6 +81,11 @@ chromadose gamma \
   -o gamma.npy
 ```
 
+Add `--align-mm MAX` to move the reference onto the film first, by at most `MAX` mm each way and 5 degrees. The command
+prints the shift it used and warns if the search stopped at its limit. **Alignment hides a real setup error of that
+size, so read the shift before you trust the pass rate.** Add `--save-reference moved.npy` to keep the moved reference
+and pass it to `report` or `export-sr`.
+
 ### `chromadose report`
 
 Generate a PDF QA report.
@@ -133,7 +138,11 @@ Options:
   maximum-dose slice). Omit to solve without gamma analysis.
 - `--criteria`, `--threshold`, `--pixel-size`: gamma parameters (as in
   `chromadose gamma`)
+- `--align-mm`: as in `chromadose gamma`. Adds `dx_mm`, `dy_mm` and `angle_deg` to `summary.csv` and saves each moved
+  reference as `FILM_reference.npy`
 - `--outdir`: output directory (default `batch_qa_out`)
+
+Results are named after each film's file name, so two films with the same name are refused.
 
 The command exits non-zero if any film fails to process, while still
 completing the rest of the batch.
