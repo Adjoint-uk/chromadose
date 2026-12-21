@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - `LateralCorrection.load`, `ANNCalibration.load` and `MultigaussianCalibration.load` raise a `ValueError` naming the file (and the missing key) for a file that is not JSON or is incomplete, like `Calibration.load`; `--lateral` with such a file prints a one-line `Error:` and exits 1 instead of a traceback (#122).
+- `generate_report` raises `ValueError` when `reference_dose` or the gamma map does not have the dose map's shape, and `FileNotFoundError` when the output folder does not exist, before any file is created. Before, a misaligned reference gave a plausible but wrong PDF (#124).
+- `load_tiff_averaged` raises `ValueError` listing the files and their DPI when the scans differ in DPI (0.5 % tolerance), instead of keeping the first scan's DPI and giving a wrong pixel size; the result is marked `dpi_assumed` if any input was (#123).
 - Float RGB TIFFs are scaled by one factor for all channels. Before, each channel was divided by 65535 only if its own maximum exceeded 1.0, so a dark channel of a 16-bit-count float scan stayed unscaled next to the other two (#117).
 - `DoseProfile` raises `ValueError` unless `position_mm` and `dose` are 1-D, equally long and non-empty, and `compare_profiles` raises `ValueError` for an evaluated profile with fewer than 2 points, instead of obscure numpy and scipy errors later (#114).
 - `extract_row_profile`, `extract_col_profile` and `extract_line_profile` raise `ValueError` for a `pixel_size_mm` that is not finite and > 0 (zero gave duplicate positions and NaN in `compare_profiles`) and for a dose map that is not 2-D (#113).
