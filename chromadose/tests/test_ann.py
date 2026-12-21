@@ -99,6 +99,35 @@ class TestGradient:
 
 
 class TestANNCalibration:
+    @pytest.mark.parametrize("n_hidden", [8, 32])
+    def test_every_network_trains(self, n_hidden: int) -> None:
+        """No ensemble member may be stuck at a constant dose (#130)."""
+        pixels, doses = _make_training_data(n_per_dose=10)
+        for seed in range(5):
+            ann = ANNCalibration(n_hidden=n_hidden, max_iter=300, seed=seed).fit(pixels, doses)
+            pixels_norm = (pixels - ann._pixel_mean) / ann._pixel_std
+            for w in ann.ensemble:
+                pred = _forward(pixels_norm, w) * ann._dose_scale
+                assert np.sqrt(np.mean((pred - doses) ** 2)) < 1.0  # Gy
+
+    def test_default_ensemble_recovers_high_doses(self) -> None:
+        pixels, doses = _make_training_data(n_per_dose=10)
+        ann = ANNCalibration(max_iter=100).fit(pixels, doses)
+        high = doses > 8
+        assert ann.predict(pixels)[0][high].mean() == pytest.approx(doses[high].mean(), rel=0.03)
+
+    def test_a_network_that_cannot_train_raises(self) -> None:
+        """Identical pixels carry no information about dose."""
+        with pytest.raises(ValueError, match="better than a constant"):
+            ANNCalibration(n_hidden=4, n_ensemble=1).fit(np.full((10, 3), 0.5), np.linspace(0, 9, 10))
+
+    def test_loading_an_untrained_network_warns(self) -> None:
+        pixels, doses = _make_training_data(n_per_dose=5)
+        data = ANNCalibration(n_hidden=4, n_ensemble=2, max_iter=50).fit(pixels, doses).to_dict()
+        data["ensemble"][0]["W3"] = [[0.0]] * 4
+        with pytest.warns(UserWarning, match="1 of 2 networks"):
+            ANNCalibration.from_dict(data)
+
     def test_small_fit_is_fast_and_learns(self) -> None:
         pixels, doses = _make_training_data(n_per_dose=30)
         start = time.perf_counter()

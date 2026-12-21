@@ -25,6 +25,7 @@ For production use with larger datasets, consider PyTorch (`chromadose[ann]`).
 from __future__ import annotations
 
 import json
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -37,6 +38,7 @@ from chromadose.core.types import CalibrationResult, DoseMap, FilmScan, check_do
 
 _TYPE = "ann"
 _VERSION = 1
+_MAX_STARTS = 10  # training attempts per network before fit() gives up
 
 
 @dataclass
@@ -141,6 +143,13 @@ def _forward(rgb: NDArray[np.floating], weights: ANNWeights) -> NDArray[np.float
     return _relu(out)  # Non-negative dose
 
 
+def _is_constant(weights: ANNWeights) -> bool:
+    """True if the network gives one dose over the whole range of normalised pixel values."""
+    axis = np.linspace(-2.0, 2.0, 5)
+    grid = np.stack(np.meshgrid(axis, axis, axis), axis=-1).reshape(-1, 3)
+    return float(np.ptp(_forward(grid, weights))) == 0.0
+
+
 def _loss_and_grad(
     rgb: NDArray[np.floating], target: NDArray[np.floating], weights: ANNWeights
 ) -> tuple[float, NDArray[np.floating]]:
@@ -212,6 +221,10 @@ class ANNCalibration:
 
         Returns:
             self, for method chaining.
+
+        Raises:
+            ValueError: If the inputs are invalid, or a network cannot be
+                trained to fit better than a constant.
         """
         pixels = np.asarray(pixels, dtype=np.float64)
         doses = np.asarray(doses, dtype=np.float64)
@@ -238,9 +251,8 @@ class ANNCalibration:
         pixels_norm = (pixels - self._pixel_mean) / self._pixel_std
         doses_norm = doses / self._dose_scale
 
-        for i in range(self.n_ensemble):
+        for _ in range(self.n_ensemble):
             seed_i = int(rng.integers(0, 2**31))
-            weights = ANNWeights.random_init(n_input=3, n_hidden=self.n_hidden, seed=seed_i)
 
             # Bootstrap sampling for diversity
             n = len(doses)
@@ -248,27 +260,43 @@ class ANNCalibration:
             px_boot = pixels_norm[idx]
             d_boot = doses_norm[idx]
 
-            # L-BFGS-B optimization
-            def loss_and_grad(
-                vec: NDArray[np.floating],
-                px: NDArray[np.floating] = px_boot,
-                target: NDArray[np.floating] = d_boot,
-            ) -> tuple[float, NDArray[np.floating]]:
-                w = ANNWeights.from_vector(vec, n_input=3, n_hidden=self.n_hidden)
-                return _loss_and_grad(px, target, w)
+            self.ensemble.append(self._train_network(px_boot, d_boot, seed_i))
 
-            x0 = weights.to_vector()
+        return self
+
+    def _train_network(
+        self, pixels: NDArray[np.floating], target: NDArray[np.floating], seed: int
+    ) -> ANNWeights:
+        """Train one network, starting again if it learns nothing.
+
+        If the output ReLU is closed for every point, the gradient is zero and
+        the network predicts zero dose for good. Starting the output bias at
+        the mean dose keeps it open. As a check on the result, a network that
+        fits no better than a constant is retrained from another start.
+
+        Raises:
+            ValueError: If no start gives a network better than a constant.
+        """
+        spread = float(np.var(target))  # loss of the best constant prediction
+
+        def loss_and_grad(vec: NDArray[np.floating]) -> tuple[float, NDArray[np.floating]]:
+            w = ANNWeights.from_vector(vec, n_input=3, n_hidden=self.n_hidden)
+            return _loss_and_grad(pixels, target, w)
+
+        for attempt in range(_MAX_STARTS):
+            start = ANNWeights.random_init(n_input=3, n_hidden=self.n_hidden, seed=seed + attempt)
+            start.b3 = np.array([float(np.mean(target))])
             result = minimize(
-                loss_and_grad, x0,
+                loss_and_grad, start.to_vector(),
                 method="L-BFGS-B", jac=True,
                 options={"maxiter": self.max_iter, "ftol": 1e-10},
             )
-
-            self.ensemble.append(
-                ANNWeights.from_vector(result.x, n_input=3, n_hidden=self.n_hidden)
-            )
-
-        return self
+            if spread == 0 or float(result.fun) < spread:
+                return ANNWeights.from_vector(result.x, n_input=3, n_hidden=self.n_hidden)
+        raise ValueError(
+            f"ANN calibration failed: after {_MAX_STARTS} starts no network fitted the doses "
+            "better than a constant; check that pixels and doses match, or increase max_iter"
+        )
 
     def predict(
         self, pixels: NDArray[np.floating]
@@ -322,7 +350,11 @@ class ANNCalibration:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ANNCalibration:
-        """Rebuild a trained calibration from :meth:`to_dict` output."""
+        """Rebuild a trained calibration from :meth:`to_dict` output.
+
+        Warns if a network predicts the same dose for every pixel value, which
+        calibrations fitted by earlier versions can contain (#130).
+        """
         if data.get("type") != _TYPE:
             raise ValueError(f"not a chromadose ANN calibration (type {data.get('type')!r})")
         version = data.get("version")
@@ -342,6 +374,14 @@ class ANNCalibration:
         cal._pixel_std = np.asarray(norm["pixel_std"], dtype=np.float64)
         cal._dose_scale = float(norm["dose_scale"])
         cal.ensemble = [ANNWeights.from_dict(w) for w in data["ensemble"]]
+        n_constant = sum(_is_constant(w) for w in cal.ensemble)
+        if n_constant:
+            warnings.warn(
+                f"{n_constant} of {len(cal.ensemble)} networks in this ANN calibration never trained "
+                "and give one dose for every pixel value, so doses are wrong; fit the calibration again",
+                UserWarning,
+                stacklevel=2,
+            )
         return cal
 
     def save(self, path: str | Path) -> None:
