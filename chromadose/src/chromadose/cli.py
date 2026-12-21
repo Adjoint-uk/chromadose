@@ -186,6 +186,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in _CRITERIA_COMMANDS:
         args.dose_crit, args.dta_crit = _parse_criteria(subparsers.choices[args.command], args.criteria)
 
+    try:
+        return _dispatch(args)
+    except _LateralFileError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+class _LateralFileError(Exception):
+    """The --lateral file could not be loaded; reported as a one-line error, exit 1."""
+
+
+def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "calibrate":
         return _cmd_calibrate(args)
     elif args.command == "solve":
@@ -437,7 +449,10 @@ def _apply_lateral(film: FilmScan, args: argparse.Namespace) -> FilmScan:
         return film
     from chromadose.calibration.lateral import LateralCorrection
 
-    corr = LateralCorrection.load(args.lateral)
+    try:
+        corr = LateralCorrection.load(args.lateral)
+    except ValueError as exc:
+        raise _LateralFileError(str(exc)) from exc
     return corr.apply(film, origin_mm=args.lateral_origin_mm, axis=args.lateral_axis)
 
 

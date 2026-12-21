@@ -172,3 +172,19 @@ class TestANNPersistence:
     def test_unfitted_save_raises(self) -> None:
         with pytest.raises(ValueError, match="not been fitted"):
             ANNCalibration().to_dict()
+
+
+class TestANNLoadErrors:
+    def test_not_json(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        path = tmp_path / "ann.json"
+        path.write_text("not json {")
+        with pytest.raises(ValueError, match="ann.json"):
+            ANNCalibration.load(path)
+
+    def test_missing_key(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        data = TestANNPersistence()._trained().to_dict()
+        del data["n_ensemble"]
+        path = tmp_path / "ann.json"
+        path.write_text(json.dumps(data))
+        with pytest.raises(ValueError, match=r"ann.json.*n_ensemble"):
+            ANNCalibration.load(path)

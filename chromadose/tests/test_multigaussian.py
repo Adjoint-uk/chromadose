@@ -355,3 +355,20 @@ class TestMultigaussianPersistence:
         data = json.loads(path.read_text())
         assert data["type"] == "multigaussian"
         assert data["version"] == 1
+
+
+class TestMultigaussianLoadErrors:
+    def test_not_json(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        path = tmp_path / "mg.json"
+        path.write_text("not json {")
+        with pytest.raises(ValueError, match="mg.json"):
+            MultigaussianCalibration.load(path)
+
+    def test_missing_key(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        data = _make_mg_calibration(n_samples=20).to_dict()
+        key = "pixel_samples"
+        del data[key]
+        path = tmp_path / "mg.json"
+        path.write_text(json.dumps(data))
+        with pytest.raises(ValueError, match=rf"mg.json.*{key}"):
+            MultigaussianCalibration.load(path)
