@@ -141,6 +141,38 @@ def _forward(rgb: NDArray[np.floating], weights: ANNWeights) -> NDArray[np.float
     return _relu(out)  # Non-negative dose
 
 
+def _loss_and_grad(
+    rgb: NDArray[np.floating], target: NDArray[np.floating], weights: ANNWeights
+) -> tuple[float, NDArray[np.floating]]:
+    """Mean squared error of :func:`_forward` and its gradient by backpropagation.
+
+    Parameters:
+        rgb: (N, 3) normalised pixel values.
+        target: (N,) normalised doses.
+        weights: Network weights.
+
+    Returns:
+        The loss, and its gradient in the order of :meth:`ANNWeights.to_vector`.
+        The ReLU derivative at exactly 0 is taken as 0.
+    """
+    z1 = rgb @ weights.W1 + weights.b1
+    h1 = _relu(z1)
+    z2 = h1 @ weights.W2 + weights.b2
+    h2 = _relu(z2)
+    out = (h2 @ weights.W3 + weights.b3).ravel()
+    residual = _relu(out) - target
+
+    d_out = (2.0 / len(target) * residual * (out > 0))[:, None]  # (N, 1)
+    d2 = (d_out @ weights.W3.T) * (z2 > 0)                        # (N, n_hidden)
+    d1 = (d2 @ weights.W2.T) * (z1 > 0)                           # (N, n_hidden)
+    grad = ANNWeights(
+        W1=rgb.T @ d1, b1=d1.sum(axis=0),
+        W2=h1.T @ d2, b2=d2.sum(axis=0),
+        W3=h2.T @ d_out, b3=d_out.sum(axis=0),
+    )
+    return float(np.mean(residual ** 2)), grad.to_vector()
+
+
 class ANNCalibration:
     """Train a neural network for film-to-dose calibration.
 
@@ -219,24 +251,11 @@ class ANNCalibration:
             # L-BFGS-B optimization
             def loss_and_grad(
                 vec: NDArray[np.floating],
+                px: NDArray[np.floating] = px_boot,
+                target: NDArray[np.floating] = d_boot,
             ) -> tuple[float, NDArray[np.floating]]:
                 w = ANNWeights.from_vector(vec, n_input=3, n_hidden=self.n_hidden)
-                pred = _forward(px_boot, w)
-                residual = pred - d_boot
-                mse = float(np.mean(residual ** 2))
-
-                # Numerical gradient (more robust than hand-coded backprop)
-                grad = np.zeros_like(vec)
-                eps = 1e-5
-                for j in range(len(vec)):
-                    vec_p = vec.copy()
-                    vec_p[j] += eps
-                    w_p = ANNWeights.from_vector(vec_p, n_input=3, n_hidden=self.n_hidden)
-                    pred_p = _forward(px_boot, w_p)
-                    mse_p = float(np.mean((pred_p - d_boot) ** 2))
-                    grad[j] = (mse_p - mse) / eps
-
-                return mse, grad
+                return _loss_and_grad(px, target, w)
 
             x0 = weights.to_vector()
             result = minimize(
