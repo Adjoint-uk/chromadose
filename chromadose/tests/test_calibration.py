@@ -1,5 +1,7 @@
 """Tests for calibration curve fitting."""
 
+import warnings
+
 import json
 import tempfile
 from pathlib import Path
@@ -146,3 +148,35 @@ class TestFromArraysValidation:
         ref = Calibration.from_arrays(sorted(doses), [0.9, 0.8, 0.6, 0.5],
                                       [0.85, 0.75, 0.55, 0.45], [0.8, 0.7, 0.5, 0.4])
         assert cal.result.red == ref.result.red
+
+
+class TestFilmMustDarken:
+    """Doses given in the wrong order used to give a wrong calibration with no message."""
+
+    DOSES = np.array([0.0, 0.7, 1.4, 3.7])
+    RED = np.array([0.67, 0.56, 0.48, 0.33])
+
+    def _calibrate(self, doses, red=None, blue=None) -> None:  # type: ignore[no-untyped-def]
+        red = self.RED if red is None else red
+        Calibration.from_arrays(doses, red, red * 0.95, red * 0.5 if blue is None else blue)
+
+    def test_swapped_doses_warn(self) -> None:
+        with pytest.warns(UserWarning, match=r"1\.4 Gy film is not darker than the 0\.7 Gy film in the red channel"):
+            self._calibrate(self.DOSES[[0, 2, 1, 3]])
+
+    @pytest.mark.parametrize("order", [[0, 1, 2, 3], [3, 1, 0, 2]])
+    def test_right_doses_in_any_order_do_not_warn(self, order: list[int]) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            self._calibrate(self.DOSES[order], self.RED[order])
+
+    def test_repeated_doses_are_averaged(self) -> None:
+        """Two films at one dose differ by noise, which is not a mistake."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            self._calibrate(np.append(self.DOSES, 0.7), np.append(self.RED, 0.562))
+
+    def test_noise_in_blue_does_not_warn(self) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", UserWarning)
+            self._calibrate(self.DOSES, blue=np.array([0.360, 0.361, 0.35, 0.33]))

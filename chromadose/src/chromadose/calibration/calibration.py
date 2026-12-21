@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -19,6 +20,21 @@ from chromadose.core.types import (
     check_doses,
     check_finite_rows,
 )
+
+
+def _warn_if_not_darkening(cal_data: CalibrationData) -> None:
+    """Warn when a film with more dose is not darker, the usual sign of doses given in the wrong order."""
+    doses = np.unique(cal_data.doses)
+    # Red responds most at these doses, so noise can't reverse it as it can in green and blue.
+    red = np.array([cal_data.pixel_values[cal_data.doses == d, 0].mean() for d in doses])
+    for low, high, change in zip(doses[:-1], doses[1:], np.diff(red), strict=True):
+        if change >= 0:
+            warnings.warn(
+                f"The {high:g} Gy film is not darker than the {low:g} Gy film in the red channel. Film darkens "
+                "with dose, so check that the doses are in the same order as the films.",
+                UserWarning,
+                stacklevel=4,
+            )
 
 
 class Calibration:
@@ -38,6 +54,7 @@ class Calibration:
 
     def __init__(self, cal_data: CalibrationData) -> None:
         self.cal_data = cal_data
+        _warn_if_not_darkening(cal_data)
         red, green, blue = fit_all_channels(cal_data.doses, cal_data.pixel_values)
         self.result = CalibrationResult(
             red=red, green=green, blue=blue, cal_data=cal_data
