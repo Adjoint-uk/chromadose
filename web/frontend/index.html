@@ -204,11 +204,36 @@
 
           <h3>Reference dose</h3>
           <label class="dropzone" id="ref-drop">
-            <input type="file" accept=".npy">
+            <input type="file" accept=".npy,.dcm,application/dicom">
             <span class="dz-title">Drop the reference dose here</span>
-            <span class="dz-hint">or click to choose · NumPy <code>.npy</code> in Gy, same shape as the measured dose</span>
+            <span class="dz-hint">or click to choose · DICOM RT Dose, or NumPy <code>.npy</code> in Gy with the same shape as the measured dose</span>
           </label>
           <p class="file-line" id="ref-name" hidden></p>
+
+          <div id="ref-dicom" hidden>
+            <div class="field-row">
+              <label class="field"><span>Plane the film lay in</span>
+                <select id="ref-plane">
+                  <option value="">Slice with the highest dose</option>
+                  <option value="axial">Axial (position is z)</option>
+                  <option value="coronal">Coronal (position is y)</option>
+                  <option value="sagittal">Sagittal (position is x)</option>
+                </select>
+              </label>
+              <label class="field" id="ref-position-field" hidden><span>Position in the patient (mm)</span><input type="number" step="any" id="ref-position"></label>
+              <label class="field"><span>Move onto the film by up to (mm)</span><input type="number" step="any" min="0.1" id="ref-align" placeholder="Don't move"></label>
+            </div>
+            <p class="hint">A film across a beam from above is coronal. The dose is centred on the film, using the pixel size below. Moving it hides a real setup error of the same size, so the shift is shown.</p>
+            <div class="actions">
+              <button type="button" class="btn" id="btn-reference" disabled>Use this dose</button>
+            </div>
+            <div class="msg" id="msg-reference" role="status" aria-live="polite"></div>
+            <div id="ref-result" hidden>
+              <div class="stats" id="ref-stats"></div>
+              <ul class="callout notes" id="ref-notes" hidden></ul>
+              <img class="preview" id="ref-img" alt="Colour-mapped reference dose on the film's grid, in Gy">
+            </div>
+          </div>
         </div>
 
         <div class="card">

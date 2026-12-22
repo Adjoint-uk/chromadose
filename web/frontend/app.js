@@ -17,7 +17,9 @@
     calibration: null,  // parsed calibration JSON from the backend
     filmFile: null,
     measured: null,     // { blob, label }
-    reference: null,    // File
+    reference: null,    // File: .npy on the measured dose's grid
+    refDose: null,      // File: DICOM RT Dose the reference is made from
+    refMadeFor: null,   // { measured, pixel } the reference was made for
     lastMethod: "",
     gammaDone: false,
     planFile: null,
@@ -36,7 +38,7 @@
 
   function fmt(n, digits) {
     if (n === null || n === undefined || !isFinite(n)) { return "–"; }
-    return Number(n).toFixed(digits === undefined ? 3 : digits);
+    return Number(n).toFixed(digits === undefined ? 3 : digits).replace(/^-(0(\.0*)?)$/, "$1");
   }
 
   function b64ToBlob(b64, type) {
@@ -183,6 +185,10 @@
 
   // Re-evaluate every enabled/visible condition from current state.
   function refresh() {
+    // A reference made from DICOM fits one measured dose and pixel size only.
+    var made = state.refMadeFor;
+    if (made && (made.measured !== state.measured || made.pixel !== numberAt("pixel"))) { dropMadeReference(); }
+    $("#btn-reference").disabled = !(state.measured && state.refDose) || $("#btn-reference").hasAttribute("aria-busy");
     $("#btn-calibrate").disabled = state.calFiles.length < 2 || $("#btn-calibrate").hasAttribute("aria-busy");
     $("#solve-needs-cal").hidden = !!state.calibration;
     $("#btn-solve").disabled = !(state.calibration && state.filmFile) || $("#btn-solve").hasAttribute("aria-busy");
@@ -521,11 +527,81 @@
 
   /* ---------- 3 · compare ---------- */
 
+  // Forget a reference made from DICOM; a .npy the user chose is left alone.
+  function dropMadeReference() {
+    if (state.refMadeFor) { state.reference = null; }
+    state.refMadeFor = null;
+    $("#ref-result").hidden = true;
+    if (state.refDose) { fileLine("#ref-name", state.refDose.name); }
+  }
+
   function initCompare() {
     dropzone($("#ref-drop"), function (files) {
-      state.reference = files[0];
-      fileLine("#ref-name", state.reference.name);
+      var isNpy = /\.npy$/i.test(files[0].name);
+      dropMadeReference();
+      state.reference = isNpy ? files[0] : null;
+      state.refDose = isNpy ? null : files[0];
+      $("#ref-dicom").hidden = isNpy;
+      message("reference", "", "");
+      fileLine("#ref-name", files[0].name);
       refresh();
+    });
+
+    $("#ref-plane").addEventListener("change", function () {
+      $("#ref-position-field").hidden = !this.value;
+      dropMadeReference();
+      refresh();
+    });
+    ["#ref-position", "#ref-align"].forEach(function (id) {
+      $(id).addEventListener("input", function () { dropMadeReference(); refresh(); });
+    });
+
+    $("#btn-reference").addEventListener("click", function () {
+      var plane = $("#ref-plane").value;
+      var position = $("#ref-position").value;
+      if (plane && position === "") {
+        message("reference", "error", "Enter the position of the plane in mm.");
+        return;
+      }
+      var made = { measured: state.measured, pixel: numberAt("pixel") };
+      var form = new FormData();
+      form.append("measured", state.measured.blob, "measured.npy");
+      form.append("dose", state.refDose, "dose.dcm");
+      form.append("pixel_size_mm", made.pixel);
+      if (plane) {
+        form.append("plane", plane);
+        form.append("position_mm", position);
+      }
+      if ($("#ref-align").value !== "") { form.append("align_mm", $("#ref-align").value); }
+      var name = state.refDose.name;
+      dropMadeReference();
+      message("reference", "info", "Reading the dose…");
+      busy(this, function () {
+        return api("/api/reference", form).then(function (res) {
+          message("reference", "", "");
+          state.reference = new File([b64ToBlob(res.reference_npy_b64)], "reference.npy");
+          state.refMadeFor = made;
+          fileLine("#ref-name", name + " · " + res.source);
+          var stats = $("#ref-stats");
+          stats.textContent = "";
+          stats.appendChild(stat("Max dose", fmt(res.max_dose_gy, 2), "Gy"));
+          if (res.shift) {
+            stats.appendChild(stat("Moved x", fmt(res.shift.dx_mm, 1), "mm"));
+            stats.appendChild(stat("Moved y", fmt(res.shift.dy_mm, 1), "mm"));
+            stats.appendChild(stat("Turned", fmt(res.shift.angle_deg, 1), "°"));
+          }
+          var notes = $("#ref-notes");
+          notes.textContent = "";
+          res.warnings.forEach(function (w) {
+            var li = document.createElement("li");
+            li.textContent = w;
+            notes.appendChild(li);
+          });
+          notes.hidden = !res.warnings.length;
+          $("#ref-img").src = res.preview_png;
+          $("#ref-result").hidden = false;
+        });
+      }).catch(function (e) { message("reference", "error", e.message); });
     });
 
     $$("[data-measured-input]").forEach(function (input) {
@@ -592,6 +668,7 @@
         $$('input[data-sync="' + input.dataset.sync + '"]').forEach(function (o) {
           if (o !== input) { o.value = input.value; }
         });
+        refresh();  // a reference made for another pixel size no longer fits
       });
     });
   }

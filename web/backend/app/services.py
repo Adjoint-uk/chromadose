@@ -309,6 +309,105 @@ def run_gamma(
     }
 
 
+MAX_ALIGN_DEG = 5.0
+
+
+def prepare_reference(
+    measured: bytes,
+    dose: bytes,
+    *,
+    pixel_size_mm: float,
+    plane: str = "",
+    position_mm: float | None = None,
+    align_mm: float | None = None,
+) -> dict[str, Any]:
+    """Put a DICOM RT Dose on the measured dose's grid, as a reference ``.npy``.
+
+    The result goes to gamma, SR and report unchanged, so all three use one reference.
+    """
+    from chromadose.analysis.registration import register_auto
+    from chromadose.io.dicom import extract_plane, load_dicom_dose, resample_to_film
+    from pydicom.errors import InvalidDicomError
+
+    from app.preview import array_to_png_datauri
+
+    if not np.isfinite(pixel_size_mm) or pixel_size_mm <= 0:
+        raise ValueError("pixel_size_mm must be greater than zero")
+    if bool(plane) != (position_mm is not None):
+        raise ValueError("plane and position_mm go together")
+    if align_mm is not None and not (np.isfinite(align_mm) and align_mm > 0):
+        raise ValueError("align_mm must be greater than zero")
+    meas = _load_npy(measured)
+    if meas.ndim != 2:
+        raise ValueError(f"measured dose must be 2-D, got {meas.ndim}-D")
+
+    notes: list[str] = []
+    shift: dict[str, float] | None = None
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            with _temp_file(dose, ".dcm") as path:
+                rt_dose = load_dicom_dose(path)
+        except InvalidDicomError as exc:
+            raise ValueError(f"Invalid RT Dose upload: {exc}") from exc
+
+        index, _ = rt_dose.max_dose_slice()
+        if plane and position_mm is not None:
+            rt_dose = extract_plane(rt_dose, plane, position_mm)
+            index = 0
+            source = f"{plane} plane at {position_mm:g} mm"
+        elif rt_dose.n_slices > 1:
+            source = f"slice {index + 1} of {rt_dose.n_slices}"
+            if rt_dose.slice_positions_mm is not None:
+                source += f" at {rt_dose.slice_positions_mm[index]:g} mm"
+            notes.append(
+                f"The dose is a volume; the slice with the highest dose was used ({source}). "
+                "Choose the plane if the film lay in another one."
+            )
+        else:
+            source = "single dose plane"
+
+        reference = resample_to_film(rt_dose, meas.shape, pixel_size_mm, index)
+        if align_mm is not None:
+            reg = register_auto(
+                meas, reference, pixel_size_mm=pixel_size_mm,
+                max_shift_mm=align_mm, max_angle_deg=MAX_ALIGN_DEG,
+            )
+            reference = reg.registered
+            shift = {
+                "dx_mm": float(reg.dx_mm), "dy_mm": float(reg.dy_mm),
+                "angle_deg": float(reg.angle_deg),
+            }
+            if (
+                max(abs(reg.dx_mm), abs(reg.dy_mm)) > 0.99 * align_mm
+                or abs(reg.angle_deg) > 0.99 * MAX_ALIGN_DEG
+            ):
+                notes.append(
+                    f"The alignment stopped at its limit ({align_mm:g} mm, {MAX_ALIGN_DEG:g} "
+                    "degrees), so it is probably wrong. Check the film's position and plane."
+                )
+    for w in caught:
+        text = str(w.message)
+        if not issubclass(w.category, UserWarning) or text in notes:
+            continue
+        # Centring is this endpoint's documented behaviour; say it once, in plain words.
+        if "origin_mm" in text:
+            if align_mm is None:
+                notes.append("The dose and the film are assumed to have the same centre.")
+            continue
+        notes.append(text)
+
+    return {
+        "source": source,
+        "shape": [int(n) for n in reference.shape],
+        "max_dose_gy": float(np.max(reference)),
+        "shift": shift,
+        "warnings": notes,
+        "preview_png": array_to_png_datauri(reference, label="Dose (Gy)"),
+        "reference_npy_b64": npy_to_b64(reference),
+    }
+
+
 def plan_geometry(rtplan: bytes, *, include_setup: bool) -> list[dict[str, Any]]:
     """Read IEC 61217 beam geometry from a DICOM RT Plan."""
     from chromadose.io.dicom import load_beam_geometry

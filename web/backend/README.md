@@ -16,6 +16,7 @@ the library and CLI are untouched.
 | POST | `/api/calibrate` | Build a calibration from calibration film TIFFs + doses (optional lateral correction JSON) |
 | POST | `/api/solve` | Convert a film TIFF to a dose map with `micke`, `mayer`, `weighted` or `smoothed` (experimental), optionally lateral corrected; returns stats, warnings, PNG preview, `.npy` |
 | POST | `/api/gamma` | Gamma analysis between measured and reference `.npy` |
+| POST | `/api/reference` | DICOM RT Dose → reference `.npy` on the measured dose's grid: one plane of a volume, optionally moved onto the film |
 | POST | `/api/plan-geometry` | IEC 61217 beam geometry from a DICOM RT Plan |
 | POST | `/api/export/rtdose` | Dose `.npy` → DICOM RT Dose download |
 | POST | `/api/export/sr` | QA result → DICOM Structured Report download |

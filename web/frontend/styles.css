@@ -317,3 +317,5 @@ main { min-width: 0; outline: none; }
 }
 .hint.pixel-note:empty { display: none; }
 .hint.pixel-note.warn { color: var(--warn); background: var(--warn-soft); padding: 8px 10px; border-radius: 6px; }
+
+#ref-result { margin-top: 16px; }
