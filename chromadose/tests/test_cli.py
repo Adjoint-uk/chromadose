@@ -220,6 +220,40 @@ class TestCLI:
             assert result == 0
             assert seen["origin"] == (15.0, 25.0)
 
+    def test_batch_qa_ref_plane(self, tmp_path, capsys) -> None:
+        """A film in a coronal plane matches that plane, not the slice with the highest dose."""
+        from chromadose.io.dicom import save_dicom_dose
+
+        cal_path = tmp_path / "cal.json"
+        _write_calibration(cal_path)
+        # Dose falls with depth (y) and varies along z; the film lay at y = 6 mm.
+        z, y, x = np.meshgrid(np.arange(12.0), np.arange(12.0), np.arange(12.0), indexing="ij")
+        volume = 1.0 + 0.2 * z - 0.05 * y + 0.01 * x
+        ref = tmp_path / "ref.dcm"
+        save_dicom_dose(volume, ref, pixel_spacing_mm=(1.0, 1.0), slice_spacing_mm=1.0)
+        film = tmp_path / "film.tif"
+        _write_synthetic_film(film, volume[::-1, 6, :])
+        base = ["batch-qa", str(film), "--cal", str(cal_path), "--ref", str(ref),
+                "--pixel-size", "1.0", "--criteria", "3/1"]
+
+        def pass_rate(*extra: str) -> float:
+            out = tmp_path / "out"
+            assert main([*base, *extra, "--outdir", str(out)]) == 0
+            return float((out / "summary.csv").read_text().splitlines()[1].split(",")[3])
+
+        assert pass_rate("--ref-plane", "coronal", "--ref-position-mm", "6") == 100.0
+        assert "coronal plane at 6 mm" in capsys.readouterr().out
+        assert pass_rate() < 60.0
+        assert "slice 12 of 12, at 11 mm" in capsys.readouterr().err
+
+    def test_batch_qa_ref_plane_needs_a_position(self, tmp_path, capsys) -> None:
+        args = ["batch-qa", "f.tif", "--cal", "c.json", "--outdir", str(tmp_path / "o")]
+        cal_path = tmp_path / "c.json"
+        _write_calibration(cal_path)
+        args[3] = str(cal_path)
+        assert main([*args, "--ref-plane", "coronal"]) == 2
+        assert "go together" in capsys.readouterr().err
+
     def test_batch_qa_film_origin_needs_two_values(self) -> None:
         with pytest.raises(SystemExit) as exc:
             main(["batch-qa", "f.tif", "--cal", "c.json", "--film-origin-mm", "1"])
