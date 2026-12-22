@@ -66,6 +66,21 @@ class TestSaveDicomSR:
         assert ds.ValueType == "CONTAINER"
         assert ds.CompletionFlag == "COMPLETE"
 
+    def test_conformance_details(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """Type 2 sequences are present, and decimal strings fit in 16 characters."""
+        import pydicom
+
+        out = tmp_path / "qa.dcm"
+        save_dicom_sr(out, max_dose_gy=2 / 3, mean_dose_gy=1e-7 / 3)
+
+        ds = pydicom.dcmread(str(out))
+        assert "ReferencedPerformedProcedureStepSequence" in ds
+        assert "PerformedProcedureCodeSequence" in ds
+        values = [e.value.original_string for e in ds.iterall() if e.keyword == "NumericValue"]
+        assert len(values) == 2
+        assert max(len(v) for v in values) <= 16
+        assert read_dicom_sr(out)["Mean dose"] == pytest.approx(1e-7 / 3, rel=1e-6)
+
     def test_gamma_only(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         """An SR with only a gamma result omits the dose-statistics section."""
         out = tmp_path / "qa.dcm"

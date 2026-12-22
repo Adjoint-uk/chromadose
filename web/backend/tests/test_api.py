@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
 
 import numpy as np
@@ -396,3 +398,93 @@ class TestReport:
         )
         assert resp.status_code == 422
         assert "pixel_size_mm" in resp.text
+
+
+@pytest.mark.skipif(not HAS_PYDICOM, reason="pydicom not installed")
+class TestReference:
+    """A DICOM RT Dose becomes a reference on the measured dose's grid."""
+
+    def _dose(self, tmp_path, volume, spacing=1.0) -> bytes:  # type: ignore[no-untyped-def]
+        from chromadose.io.dicom import save_dicom_dose
+
+        path = tmp_path / "dose.dcm"
+        save_dicom_dose(
+            volume, path, pixel_spacing_mm=(spacing, spacing), slice_spacing_mm=spacing,
+            origin_mm=(10.0, 20.0, 30.0),
+        )
+        return path.read_bytes()
+
+    def _post(self, client, measured, dose, **fields):  # type: ignore[no-untyped-def]
+        return client.post(
+            "/api/reference",
+            files={
+                "measured": ("m.npy", npy_bytes(measured), "application/octet-stream"),
+                "dose": ("d.dcm", dose, "application/dicom"),
+            },
+            data={"pixel_size_mm": "1.0", **fields},
+        )
+
+    def _volume(self) -> np.ndarray:
+        z, y, x = np.meshgrid(np.arange(21.0), np.arange(15.0), np.arange(25.0), indexing="ij")
+        return 1.0 + 0.05 * z + 0.1 * y + 0.02 * x
+
+    def test_plane_of_a_volume_reaches_gamma(self, client, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        volume = self._volume()
+        film = volume[::-1, 4, :]  # coronal, y = 20 + 4 mm, head at the top
+        resp = self._post(
+            client, film, self._dose(tmp_path, volume), plane="coronal", position_mm="24"
+        )
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["source"] == "coronal plane at 24 mm"
+        assert body["shift"] is None
+        ref = base64.b64decode(body["reference_npy_b64"])
+        np.testing.assert_allclose(np.load(io.BytesIO(ref)), film, atol=1e-6)
+        gamma = client.post(
+            "/api/gamma",
+            files={
+                "measured": ("m.npy", npy_bytes(film), "application/octet-stream"),
+                "reference": ("r.npy", ref, "application/octet-stream"),
+            },
+            data={"criteria": "1/1", "pixel_size_mm": "1.0"},
+        )
+        assert gamma.json()["pass_rate"] == 1.0
+
+    def test_volume_without_a_plane_says_which_slice(self, client, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        volume = self._volume()
+        body = self._post(client, volume[-1], self._dose(tmp_path, volume)).json()
+        assert body["source"] == "slice 21 of 21 at 50 mm"
+        assert "highest dose" in body["warnings"][0]
+        assert any("same centre" in w for w in body["warnings"])
+
+    def test_align_moves_the_dose_onto_the_film(self, client, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        y, x = np.mgrid[0:60, 0:60] - 29.5
+        plane = 2.0 * np.exp(-((x / 12) ** 4) - (y / 9) ** 4)
+        film = 2.0 * np.exp(-(((x - 3) / 12) ** 4) - ((y + 2) / 9) ** 4)
+        body = self._post(
+            client, film, self._dose(tmp_path, plane[None]), align_mm="8"
+        ).json()
+        assert body["shift"]["dx_mm"] == pytest.approx(3.0, abs=0.1)
+        assert body["shift"]["dy_mm"] == pytest.approx(-2.0, abs=0.1)
+        assert not body["warnings"]
+
+    @pytest.mark.parametrize(
+        ("fields", "text"),
+        [
+            ({"plane": "coronal"}, "go together"),
+            ({"position_mm": "3"}, "go together"),
+            ({"plane": "oblique", "position_mm": "3"}, "plane must be"),
+            ({"plane": "axial", "position_mm": "500"}, "outside the dose grid"),
+            ({"align_mm": "0"}, "align_mm"),
+            ({"pixel_size_mm": "0"}, "pixel_size_mm"),
+        ],
+    )
+    def test_bad_input_422(self, client, tmp_path, fields, text) -> None:  # type: ignore[no-untyped-def]
+        resp = self._post(client, np.ones((5, 5)), self._dose(tmp_path, self._volume()), **fields)
+        assert resp.status_code == 422
+        assert text in resp.json()["detail"]
+
+    def test_not_dicom_422(self, client) -> None:  # type: ignore[no-untyped-def]
+        resp = self._post(client, np.ones((5, 5)), b"not dicom")
+        assert resp.status_code == 422
+        assert "Invalid RT Dose upload" in resp.json()["detail"]

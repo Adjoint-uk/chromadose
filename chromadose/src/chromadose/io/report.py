@@ -1,8 +1,8 @@
 """PDF report generation for film dosimetry QA.
 
 Generates a single-page or multi-page PDF report containing:
-- Dose map visualization
-- Gamma analysis results
+- Dose maps, with the difference and a profile when there is a reference
+- Gamma analysis results and the pixel size they were computed with
 - Dose profiles with TPS comparison
 - Summary statistics
 
@@ -21,13 +21,42 @@ matplotlib.use("Agg")  # non-interactive backend for report generation
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.figure import Figure
 from numpy.typing import NDArray
 
 if TYPE_CHECKING:
     from chromadose.analysis.gamma import GammaResult
     from chromadose.analysis.profiles import ProfileComparison
     from chromadose.core.types import DoseMap
+
+_FOOTER = "Research use only. Not a medical device; not for clinical decisions."
+
+
+def _extent(
+    shape: tuple[int, ...], pixel_size_mm: float | None
+) -> tuple[float, float, float, float]:
+    """Image extent with pixel centres at whole pixels, or at multiples in mm."""
+    scale = pixel_size_mm or 1.0
+    height, width = shape[0], shape[1]
+    return (-0.5 * scale, (width - 0.5) * scale, (height - 0.5) * scale, -0.5 * scale)
+
+
+def _label_axes(ax: Axes, pixel_size_mm: float | None) -> None:
+    unit = "mm" if pixel_size_mm else "pixels"
+    ax.set_xlabel(f"Column ({unit})", fontsize=8)
+    ax.set_ylabel(f"Row ({unit})", fontsize=8)
+
+
+def _save_page(pdf: PdfPages, fig: Figure) -> None:
+    from chromadose import __version__
+
+    fig.text(
+        0.99, 0.005, f"chromadose {__version__}. {_FOOTER}", ha="right", fontsize=6, color="gray"
+    )
+    pdf.savefig(fig)  # type: ignore[no-untyped-call]
+    plt.close(fig)
 
 
 def generate_report(
@@ -47,7 +76,8 @@ def generate_report(
     Parameters:
         output_path: Where to save the PDF.
         dose_map: The measured dose map.
-        gamma_result: Optional gamma analysis result.
+        gamma_result: Optional gamma analysis result. Its pixel size scales
+            the axes in mm; without one they are in pixels.
         profiles: Optional list of profile comparisons.
         reference_dose: Optional reference (TPS) dose for comparison.
         title: Report title.
@@ -86,13 +116,18 @@ def generate_report(
             f"Output folder does not exist: {output_path.parent}"
         )
 
+    pixel_size_mm = gamma_result.metadata.get("pixel_size_mm") if gamma_result else None
+
     with PdfPages(str(output_path)) as pdf:
         # Page 1: Dose map + summary
-        _page_dose_map(pdf, dose_map, reference_dose, title, patient_id, plan_name, analyst, notes)
+        _page_dose_map(
+            pdf, dose_map, reference_dose, pixel_size_mm,
+            title, patient_id, plan_name, analyst, notes,
+        )
 
         # Page 2: Gamma analysis (if provided)
         if gamma_result is not None:
-            _page_gamma(pdf, gamma_result, dose_map)
+            _page_gamma(pdf, gamma_result, pixel_size_mm)
 
         # Page 3: Profiles (if provided)
         if profiles:
@@ -105,6 +140,7 @@ def _page_dose_map(
     pdf: PdfPages,
     dose_map: DoseMap,
     reference_dose: NDArray[np.floating] | None,
+    pixel_size_mm: float | None,
     title: str,
     patient_id: str,
     plan_name: str,
@@ -112,12 +148,12 @@ def _page_dose_map(
     notes: str,
 ) -> None:
     """First page: dose maps and header."""
-    has_ref = reference_dose is not None
-    ncols = 2 if has_ref else 1
-
-    fig, axes = plt.subplots(1, ncols, figsize=(11, 8.5))
-    if ncols == 1:
-        axes = [axes]
+    if reference_dose is None:
+        fig, ax = plt.subplots(figsize=(11, 8.5))
+        axes = [ax]
+    else:
+        fig, grid = plt.subplots(2, 2, figsize=(11, 8.5))
+        axes = list(grid.flat)
 
     fig.suptitle(title, fontsize=14, fontweight="bold", y=0.98)
 
@@ -127,7 +163,8 @@ def _page_dose_map(
         header_lines.append(f"Patient: {patient_id}")
     if plan_name:
         header_lines.append(f"Plan: {plan_name}")
-    header_lines.append(f"Method: {dose_map.method}")
+    if dose_map.method:
+        header_lines.append(f"Method: {dose_map.method}")
     header_lines.append(f"Date: {datetime.now().strftime('%Y-%m-%d %H:%M')}")
     if analyst:
         header_lines.append(f"Analyst: {analyst}")
@@ -140,21 +177,26 @@ def _page_dose_map(
     vmax = float(np.nanmax(dose_map.dose)) if has_values else 1.0
     max_text = f"{vmax:.3f} Gy" if has_values else "n/a"
     mean_text = f"{float(np.nanmean(dose_map.dose)):.3f} Gy" if has_values else "n/a"
-    im = axes[0].imshow(dose_map.dose, cmap="jet", vmin=0, vmax=vmax)
+    extent = _extent(dose_map.shape, pixel_size_mm)
+    im = axes[0].imshow(dose_map.dose, cmap="jet", vmin=0, vmax=vmax, extent=extent)
     axes[0].set_title("Measured Dose (Gy)")
+    _label_axes(axes[0], pixel_size_mm)
     plt.colorbar(im, ax=axes[0], fraction=0.046, pad=0.04)
 
     # Reference dose map (if available)
-    if has_ref and reference_dose is not None:
-        im2 = axes[1].imshow(reference_dose, cmap="jet", vmin=0, vmax=vmax)
+    if reference_dose is not None:
+        im2 = axes[1].imshow(reference_dose, cmap="jet", vmin=0, vmax=vmax, extent=extent)
         axes[1].set_title("Reference Dose (Gy)")
+        _label_axes(axes[1], pixel_size_mm)
         plt.colorbar(im2, ax=axes[1], fraction=0.046, pad=0.04)
+        _difference_panels(axes[2], axes[3], dose_map.dose, reference_dose, pixel_size_mm)
 
     # Statistics box
     stats_text = (
         f"Max dose: {max_text}\n"
         f"Mean dose: {mean_text}\n"
         f"Image size: {dose_map.shape[0]}x{dose_map.shape[1]} px"
+        + (f" of {pixel_size_mm:.4g} mm" if pixel_size_mm else "")
     )
     if notes:
         stats_text += f"\n\nNotes: {notes}"
@@ -165,14 +207,53 @@ def _page_dose_map(
     )
 
     plt.tight_layout(rect=(0, 0.08, 1, 0.92))
-    pdf.savefig(fig)  # type: ignore[no-untyped-call]
-    plt.close(fig)
+    _save_page(pdf, fig)
+
+
+def _difference_panels(
+    ax_map: Axes,
+    ax_profile: Axes,
+    film: NDArray[np.floating],
+    reference: NDArray[np.floating],
+    pixel_size_mm: float | None,
+) -> None:
+    """Film minus reference in % of the maximum reference dose, and a profile.
+
+    The profile runs along the row through the middle of the region above half
+    the maximum reference dose.
+    """
+    ref_max = float(np.nanmax(reference)) if np.any(np.isfinite(reference)) else 0.0
+    if not ref_max > 0:
+        for ax in (ax_map, ax_profile):
+            ax.axis("off")
+        return
+
+    diff = (film - reference) / ref_max * 100
+    im = ax_map.imshow(
+        diff, cmap="RdBu_r", vmin=-10, vmax=10, extent=_extent(film.shape, pixel_size_mm)
+    )
+    ax_map.set_title("Film - Reference (% of maximum reference)")
+    _label_axes(ax_map, pixel_size_mm)
+    plt.colorbar(im, ax=ax_map, fraction=0.046, pad=0.04, extend="both")
+
+    scale = pixel_size_mm or 1.0
+    rows = np.nonzero(np.any(reference >= 0.5 * ref_max, axis=1))[0]
+    row = int(rows[len(rows) // 2])
+    position = np.arange(film.shape[1]) * scale
+    ax_profile.plot(position, reference[row], "b-", linewidth=1.5, label="Reference")
+    ax_profile.plot(position, film[row], "r-", linewidth=0.8, label="Film")
+    unit = "mm" if pixel_size_mm else "pixels"
+    ax_profile.set_title(f"Profile along row at {row * scale:.4g} {unit}")
+    ax_profile.set_xlabel(f"Column ({unit})", fontsize=8)
+    ax_profile.set_ylabel("Dose (Gy)", fontsize=8)
+    ax_profile.grid(True, alpha=0.3)
+    ax_profile.legend(fontsize=8)
 
 
 def _page_gamma(
     pdf: PdfPages,
     gamma_result: GammaResult,
-    dose_map: DoseMap,
+    pixel_size_mm: float | None,
 ) -> None:
     """Second page: gamma analysis results."""
     fig, axes = plt.subplots(1, 2, figsize=(11, 8.5))
@@ -181,14 +262,17 @@ def _page_gamma(
 
     # Gamma map
     gmap = gamma_result.gamma_map
-    im = axes[0].imshow(gmap, cmap="RdYlGn_r", vmin=0, vmax=2.0)
+    extent = _extent(gmap.shape, pixel_size_mm)
+    im = axes[0].imshow(gmap, cmap="RdYlGn_r", vmin=0, vmax=2.0, extent=extent)
     axes[0].set_title("Gamma Index Map")
     plt.colorbar(im, ax=axes[0], fraction=0.046, pad=0.04)
 
     # Pass/fail overlay
-    pass_fail = np.where(np.isnan(gmap), 0.5, np.where(gmap <= 1.0, 1.0, 0.0))
-    axes[1].imshow(pass_fail, cmap="RdYlGn", vmin=0, vmax=1)
-    axes[1].set_title("Pass (green) / Fail (red)")
+    pass_fail = np.where(np.isnan(gmap), np.nan, np.where(gmap <= 1.0, 1.0, 0.0))
+    axes[1].imshow(pass_fail, cmap="RdYlGn", vmin=0, vmax=1, extent=extent)
+    axes[1].set_title("Pass (green) / Fail (red), white: not evaluated")
+    for ax in axes:
+        _label_axes(ax, pixel_size_mm)
 
     # Statistics
     pass_pct = gamma_result.pass_rate * 100
@@ -200,6 +284,8 @@ def _page_gamma(
         f"Points passed: {gamma_result.points_passed}\n"
         f"Dose threshold: {gamma_result.dose_threshold_pct:.0f}%"
     )
+    if pixel_size_mm:
+        stats_text += f"\nPixel size: {pixel_size_mm:.4g} mm"
 
     fig.text(
         0.5, 0.02, stats_text, ha="center", fontsize=10, fontweight="bold",
@@ -208,8 +294,7 @@ def _page_gamma(
     )
 
     plt.tight_layout(rect=(0, 0.08, 1, 0.93))
-    pdf.savefig(fig)  # type: ignore[no-untyped-call]
-    plt.close(fig)
+    _save_page(pdf, fig)
 
 
 def _page_profiles(
@@ -244,5 +329,4 @@ def _page_profiles(
         ax.grid(True, alpha=0.3)
 
     plt.tight_layout(rect=(0, 0, 1, 0.93))
-    pdf.savefig(fig)  # type: ignore[no-untyped-call]
-    plt.close(fig)
+    _save_page(pdf, fig)

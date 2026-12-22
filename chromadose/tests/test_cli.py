@@ -9,6 +9,7 @@ import pytest
 import tifffile
 
 from chromadose import __version__
+from chromadose.analysis.gamma import gamma_2d
 from chromadose.calibration import Calibration
 from chromadose.cli import main
 from chromadose.core.types import FitParams
@@ -219,6 +220,40 @@ class TestCLI:
             ])
             assert result == 0
             assert seen["origin"] == (15.0, 25.0)
+
+    def test_batch_qa_ref_plane(self, tmp_path, capsys) -> None:
+        """A film in a coronal plane matches that plane, not the slice with the highest dose."""
+        from chromadose.io.dicom import save_dicom_dose
+
+        cal_path = tmp_path / "cal.json"
+        _write_calibration(cal_path)
+        # Dose falls with depth (y) and varies along z; the film lay at y = 6 mm.
+        z, y, x = np.meshgrid(np.arange(12.0), np.arange(12.0), np.arange(12.0), indexing="ij")
+        volume = 1.0 + 0.2 * z - 0.05 * y + 0.01 * x
+        ref = tmp_path / "ref.dcm"
+        save_dicom_dose(volume, ref, pixel_spacing_mm=(1.0, 1.0), slice_spacing_mm=1.0)
+        film = tmp_path / "film.tif"
+        _write_synthetic_film(film, volume[::-1, 6, :])
+        base = ["batch-qa", str(film), "--cal", str(cal_path), "--ref", str(ref),
+                "--pixel-size", "1.0", "--criteria", "3/1"]
+
+        def pass_rate(*extra: str) -> float:
+            out = tmp_path / "out"
+            assert main([*base, *extra, "--outdir", str(out)]) == 0
+            return float((out / "summary.csv").read_text().splitlines()[1].split(",")[3])
+
+        assert pass_rate("--ref-plane", "coronal", "--ref-position-mm", "6") == 100.0
+        assert "coronal plane at 6 mm" in capsys.readouterr().out
+        assert pass_rate() < 60.0
+        assert "slice 12 of 12, at 11 mm" in capsys.readouterr().err
+
+    def test_batch_qa_ref_plane_needs_a_position(self, tmp_path, capsys) -> None:
+        args = ["batch-qa", "f.tif", "--cal", "c.json", "--outdir", str(tmp_path / "o")]
+        cal_path = tmp_path / "c.json"
+        _write_calibration(cal_path)
+        args[3] = str(cal_path)
+        assert main([*args, "--ref-plane", "coronal"]) == 2
+        assert "go together" in capsys.readouterr().err
 
     def test_batch_qa_film_origin_needs_two_values(self) -> None:
         with pytest.raises(SystemExit) as exc:
@@ -800,3 +835,140 @@ class TestMissingLateralFile:
         assert rc == 1
         assert "nolat.json not found" in capsys.readouterr().err
         assert not outdir.exists()
+
+
+class TestAlign:
+    """--align-mm moves the reference onto the film before gamma."""
+
+    @staticmethod
+    def _dose(dx: float, dy: float) -> np.ndarray:
+        y, x = np.mgrid[0:90, 0:80].astype(float)
+        x, y = x - 40 - dx, y - 45 - dy
+        band = 2.0 * np.exp(-((y / 20) ** 4))
+        return np.asarray(band * (1 - 0.5 * np.exp(-((x - 8) ** 2 + (y - 5) ** 2) / 40)))
+
+    def _gamma(self, tmp_path: Path, *extra: str) -> int:
+        np.save(tmp_path / "film.npy", self._dose(0, 0))
+        np.save(tmp_path / "plan.npy", self._dose(4, -5))
+        return main(["gamma", "--measured", str(tmp_path / "film.npy"), "--reference",
+                     str(tmp_path / "plan.npy"), "--pixel-size", "1", *extra])
+
+    @staticmethod
+    def _pass_rate(out: str) -> float:
+        return float(out.split("Pass rate: ")[1].split("%")[0])
+
+    def test_gamma(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        assert self._gamma(tmp_path) == 0
+        out = capsys.readouterr().out
+        assert "moved" not in out
+        assert self._pass_rate(out) < 90
+
+        ref = tmp_path / "moved.npy"
+        assert self._gamma(tmp_path, "--align-mm", "10", "--save-reference", str(ref)) == 0
+        captured = capsys.readouterr()
+        assert "x -4.0 mm, y +5.0 mm" in captured.out
+        assert self._pass_rate(captured.out) > 99
+        assert "Warning" not in captured.err
+        np.testing.assert_allclose(np.load(ref)[10:-10, 10:-10], self._dose(0, 0)[10:-10, 10:-10], atol=0.02)
+
+    def test_warns_at_the_limit(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        assert self._gamma(tmp_path, "--align-mm", "2") == 0
+        assert "stopped at its limit" in capsys.readouterr().err
+
+    @pytest.mark.parametrize("bad", ["0", "-3", "nan", "inf", "x"])
+    def test_bad_limit_is_a_usage_error(self, tmp_path: Path, bad: str) -> None:
+        with pytest.raises(SystemExit) as exc:
+            self._gamma(tmp_path, f"--align-mm={bad}")
+        assert exc.value.code == 2
+
+    def test_batch_qa_records_the_shift(self, tmp_path: Path) -> None:
+        cal = Calibration.from_arrays(
+            np.array([0, 1, 2, 4.0]), *(np.array([0.7, 0.55, 0.46, 0.35]) + k for k in (0.0, 0.05, 0.1))
+        )
+        cal.save(tmp_path / "cal.json")
+        dose = self._dose(0, 0)
+        rgb = np.stack([c.pixel(dose) for c in (cal.result.red, cal.result.green, cal.result.blue)], axis=-1)
+        film = tmp_path / "film.tif"
+        tifffile.imwrite(film, np.round(rgb * 65535).astype(np.uint16), photometric="rgb")
+        np.save(tmp_path / "plan.npy", self._dose(4, -5))
+        out = tmp_path / "out"
+        args = ["batch-qa", str(film), "--cal", str(tmp_path / "cal.json"), "--ref", str(tmp_path / "plan.npy"),
+                "--pixel-size", "1", "--outdir", str(out)]
+
+        assert main(args) == 0
+        assert (out / "summary.csv").read_text().splitlines()[0] == "film,max_dose_Gy,mean_dose_Gy,gamma_pass_rate_pct"
+
+        assert main([*args, "--align-mm", "10"]) == 0
+        header, row = (out / "summary.csv").read_text().splitlines()
+        values = dict(zip(header.split(","), row.split(","), strict=True))
+        assert float(values["dx_mm"]) == pytest.approx(-4, abs=0.1)
+        assert float(values["dy_mm"]) == pytest.approx(5, abs=0.1)
+        assert float(values["gamma_pass_rate_pct"]) > 99
+        assert (out / "film_reference.npy").exists()
+
+
+def test_batch_qa_rejects_films_with_one_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """a/film.tif and b/film.tif would both write film_dose.npy."""
+    cal = tmp_path / "cal.json"
+    cal.write_text("{}")
+    films = [str(tmp_path / d / "film.tif") for d in ("a", "b")]
+    assert main(["batch-qa", *films, "--cal", str(cal), "--outdir", str(tmp_path / "out")]) == 2
+    assert "more than one film is called film" in capsys.readouterr().err
+    assert not (tmp_path / "out").exists()
+
+
+class TestLocalGamma:
+    """--local gives what gamma_2d gives with a local dose criterion."""
+
+    @staticmethod
+    def _doses() -> tuple[np.ndarray, np.ndarray]:
+        reference = np.tile(np.linspace(0.5, 5.0, 30), (30, 1))
+        return reference, reference + 0.1  # 2 % of the maximum, up to 20 % of the local dose
+
+    def _expected(self, local: bool) -> str:
+        result = gamma_2d(*self._doses(), pixel_size_mm=5.0, dose_criteria_is_global=not local)
+        return f"{result.pass_rate * 100:.1f}%"
+
+    def _save(self, tmp_path: Path) -> list[str]:
+        reference, measured = self._doses()
+        np.save(tmp_path / "ref.npy", reference)
+        np.save(tmp_path / "meas.npy", measured)
+        return ["--measured", str(tmp_path / "meas.npy"), "--reference", str(tmp_path / "ref.npy"),
+                "--pixel-size", "5"]
+
+    @pytest.mark.parametrize("local", [False, True])
+    def test_gamma(self, tmp_path: Path, capsys: pytest.CaptureFixture[str], local: bool) -> None:
+        assert self._expected(True) != self._expected(False)
+        assert main(["gamma", *self._save(tmp_path), *(["--local"] if local else [])]) == 0
+        out = capsys.readouterr().out
+        assert f"Gamma Analysis: 3%/3mm {'local' if local else 'global'}" in out
+        assert f"Pass rate: {self._expected(local)}" in out
+
+    @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
+    @pytest.mark.parametrize("local", [False, True])
+    def test_export_sr(self, tmp_path: Path, capsys: pytest.CaptureFixture[str], local: bool) -> None:
+        from chromadose.io.dicom_sr import read_dicom_sr
+
+        sr = str(tmp_path / "sr.dcm")
+        args = [*self._save(tmp_path), "-o", sr, *(["--local"] if local else [])]
+        assert main(["export-sr", *args]) == 0
+        label = f"3%/3mm {'local' if local else 'global'}"
+        assert f"Gamma {label}: {self._expected(local)} pass" in capsys.readouterr().out
+        assert read_dicom_sr(sr)["Gamma criteria"] == label
+
+    @pytest.mark.parametrize("local", [False, True])
+    def test_batch_qa(self, tmp_path: Path, capsys: pytest.CaptureFixture[str], local: bool) -> None:
+        reference, measured = self._doses()
+        np.save(tmp_path / "ref.npy", reference)
+        _write_calibration(tmp_path / "cal.json")
+        _write_synthetic_film(tmp_path / "film.tif", measured)
+        outdir = tmp_path / "out"
+        assert main([
+            "batch-qa", str(tmp_path / "film.tif"), "--cal", str(tmp_path / "cal.json"),
+            "--ref", str(tmp_path / "ref.npy"), "--pixel-size", "5", "--outdir", str(outdir),
+            *(["--local"] if local else []),
+        ]) == 0
+        label = f"3%/3mm {'local' if local else 'global'}"
+        dose = np.load(outdir / "film_dose.npy")
+        rate = gamma_2d(reference, dose, pixel_size_mm=5.0, dose_criteria_is_global=not local).pass_rate
+        assert f"gamma {label}: {rate * 100:.1f}% pass" in capsys.readouterr().out

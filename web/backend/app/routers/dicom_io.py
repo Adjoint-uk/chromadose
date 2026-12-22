@@ -45,6 +45,30 @@ async def plan_geometry(
     return {"beams": beams}
 
 
+@router.post("/reference")
+async def reference(
+    request: Request,
+    measured: UploadFile = File(..., description="Measured dose (.npy); sets the grid"),
+    dose: UploadFile = File(..., description="DICOM RT Dose, one plane or a volume"),
+    pixel_size_mm: float = Form(..., description="Pixel size in mm (25.4 / scan DPI)"),
+    plane: str = Form(
+        "", description="axial, coronal or sagittal, with position_mm; "
+        "default: the slice with the highest dose"
+    ),
+    position_mm: float | None = Form(
+        None, description="Patient z (axial), y (coronal) or x (sagittal) of the plane, in mm"
+    ),
+    align_mm: float | None = Form(
+        None, description="Move the dose onto the film by up to this many mm (default: don't)"
+    ),
+) -> dict[str, Any]:
+    """Turn a DICOM RT Dose into a reference on the film's grid, for gamma, SR and report."""
+    return await run_limited(  # type: ignore[no-any-return]
+        request, _run, services.prepare_reference, await measured.read(), await dose.read(),
+        pixel_size_mm=pixel_size_mm, plane=plane, position_mm=position_mm, align_mm=align_mm,
+    )
+
+
 @router.post("/export/rtdose")
 async def export_rtdose(
     dose: UploadFile = File(..., description="Dose map (.npy), in Gy"),
