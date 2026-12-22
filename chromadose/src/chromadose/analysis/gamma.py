@@ -56,6 +56,26 @@ class GammaResult:
     points_passed: int
     metadata: dict = field(default_factory=dict)  # type: ignore[type-arg]
 
+    @property
+    def mean_gamma(self) -> float:
+        """Mean gamma of the evaluated points; NaN if there are none.
+
+        ``gamma_2d`` caps gamma at ``max_gamma``. Points at the cap count with
+        that value, so the true mean is higher when there are any.
+        """
+        evaluated = self.gamma_map[~np.isnan(self.gamma_map)]
+        return float(np.mean(evaluated)) if evaluated.size else float("nan")
+
+    @property
+    def max_gamma_found(self) -> float:
+        """Largest gamma of the evaluated points; NaN if there are none.
+
+        Equal to the ``max_gamma`` given to ``gamma_2d`` (in ``metadata``) when
+        a point reached that cap: its true gamma is then at least this.
+        """
+        evaluated = self.gamma_map[~np.isnan(self.gamma_map)]
+        return float(np.max(evaluated)) if evaluated.size else float("nan")
+
 
 def gamma_2d(
     reference: NDArray[np.floating],
@@ -142,7 +162,7 @@ def gamma_2d(
         )
         return _empty_result(
             (H, W), dose_criteria, distance_criteria_mm, pixel_size_mm,
-            dose_threshold_pct, dose_criteria_is_global, int(interp_fraction),
+            dose_threshold_pct, dose_criteria_is_global, int(interp_fraction), max_gamma,
         )
 
     # Dose criterion in Gy
@@ -261,6 +281,7 @@ def gamma_2d(
             "distance_criteria_mm": distance_criteria_mm,
             "pixel_size_mm": pixel_size_mm,
             "interp_fraction": int(interp_fraction),
+            "max_gamma": max_gamma,
         },
     )
 
@@ -367,6 +388,7 @@ def _empty_result(
     dose_threshold_pct: float,
     is_global: bool,
     interp_fraction: int,
+    max_gamma: float,
 ) -> GammaResult:
     """Result for an analysis with no evaluable points: all-NaN map, 0 of 0 passed."""
     return GammaResult(
@@ -381,5 +403,6 @@ def _empty_result(
             "distance_criteria_mm": distance_criteria_mm,
             "pixel_size_mm": pixel_size_mm,
             "interp_fraction": int(interp_fraction),
+            "max_gamma": max_gamma,
         },
     )
