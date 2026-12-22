@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   along y. Default (None) is unchanged, centred with the origin warning.
   `chromadose batch-qa --film-origin-mm X Y` passes it for DICOM references
   (ignored with a note for a `.npy` reference).
+- `chromadose report` takes `--criteria` and `--threshold`, as `chromadose gamma` does. Before, the PDF always showed 3%/3mm, whatever had been used for the gamma analysis (#140).
 - `load_rt_plan_reference(path)` returns the (SOPClassUID, SOPInstanceUID) of an
   RT Plan file. `chromadose export-dicom --rtplan plan.dcm` now uses it to write
   `ReferencedRTPlanSequence`, so the RT Dose file is DICOM-conformant and no

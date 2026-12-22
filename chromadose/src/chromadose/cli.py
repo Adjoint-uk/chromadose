@@ -110,7 +110,9 @@ def main(argv: list[str] | None = None) -> int:
     # --- report ---
     report_parser = subparsers.add_parser("report", help="Generate PDF QA report")
     report_parser.add_argument("--measured", required=True, help="Measured dose (.npy)")
-    report_parser.add_argument("--reference", help="Reference dose (.npy)")
+    report_parser.add_argument("--reference", help="Reference dose (.npy); enables the gamma page")
+    report_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
+    report_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
     report_parser.add_argument("--cal", help="Calibration JSON for per-channel info")
     report_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
     report_parser.add_argument("--method", default="micke", help="Method name for the report")
@@ -539,7 +541,7 @@ def _pixel_size(args: argparse.Namespace) -> float:
     return _FALLBACK_PIXEL_SIZE_MM
 
 
-_CRITERIA_COMMANDS = ("gamma", "batch-qa", "export-sr")
+_CRITERIA_COMMANDS = ("gamma", "report", "batch-qa", "export-sr")
 
 
 def _parse_criteria(parser: argparse.ArgumentParser, value: str) -> tuple[float, float]:
@@ -656,7 +658,13 @@ def _cmd_report(args: argparse.Namespace) -> int:
     gamma_result = None
     if reference is not None:
         from chromadose.analysis.gamma import gamma_2d
-        gamma_result = gamma_2d(reference, measured, pixel_size_mm=_pixel_size(args))
+        gamma_result = gamma_2d(
+            reference, measured,
+            dose_criteria=args.dose_crit,
+            distance_criteria_mm=args.dta_crit,
+            pixel_size_mm=_pixel_size(args),
+            dose_threshold_pct=args.threshold,
+        )
 
     generate_report(
         args.output, dm,
