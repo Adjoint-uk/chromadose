@@ -42,7 +42,6 @@ print(f"Points: {result.points_passed}/{result.points_evaluated}")
 | `dose_threshold_pct` | 10.0 | Exclude below this % of max |
 | `dose_criteria_is_global` | True | Global (max dose) or local (per-point) |
 | `max_gamma` | 2.0 | Cap gamma values |
-| `interp_fraction` | 5 | Interpolate the evaluated dose between pixels, on lines at most `distance_criteria_mm / interp_fraction` apart; 0 compares pixel centres only |
 
 ## Output
 
