@@ -7,15 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-- `benchmarks/measured_film.py` checks every dose solver on one real scanned film with a known dose and a treatment plan. Results and limits are in `benchmarks/measured_film.md`. It is one sample film, not a validation.
-- The `DoseMap.uncertainty` documentation says what the value means for each method, and that it never includes calibration error.
+## [0.11.0] - 2026-12-22
+
+**Gamma pass rates change.** They now agree with PyMedPhys and are higher than 0.10.0 reported, most on coarse grids. `gamma_2d(..., interp_fraction=0)` gives the old numbers.
 
 ### Changed
 - The PDF report with a reference shows the difference between film and reference and a profile across the field, so a shift that passes gamma can be seen. Its axes are in mm, the pixel size that gamma used is stated next to the pass rate, and every page carries the chromadose version and "research use only".
 - `gamma_2d` interpolates the evaluated dose between pixels, as PyMedPhys does and as the definition of gamma requires, with a new argument `interp_fraction`. Before, it compared pixel centres only, which failed points that agree. **Pass rates rise**, most on coarse grids: for a synthetic field moved 1.3 mm, 2%/2mm gives 99.7 % instead of 39 % on a 2 mm grid (PyMedPhys 99.7 %) and 100 % instead of 94 % on a 1 mm grid. This applies to the command line, `batch-qa`, the reports and the web app. `interp_fraction=0` gives the earlier results.
 - `ANNCalibration.fit` computes its gradient by backpropagation instead of one forward pass per weight, about 20 times faster in a small benchmark (8 hidden neurons, 500 iterations: 2.6 s to 0.1 s). Fitted weights differ slightly from earlier versions because the old gradient was approximate; the file format is unchanged (#120).
 - `gamma_2d` ignores NaN voxels in the reference dose: they are not evaluated, are left out of the maximum used for the dose criterion and threshold, and are not in the pass-rate denominator. A reference that is entirely NaN raises `ValueError`. Before, a single NaN made the maximum NaN and nothing was evaluated (#112).
+- `compare_profiles` computes the distance-to-agreement its module promised: `ProfileComparison.dta_mm`, the distance from each reference point to the nearest place where the evaluated profile, linear between samples, has the same dose. NaN where it never has (#142).
+- `load_dicom_dose` raises `ValueError` when `DoseUnits` is present and not
+  `GY` (e.g. `RELATIVE`) instead of returning relative dose as Gy, and warns
+  when `PixelSpacing` is missing and 1.0 mm is assumed.
+- Warn when film resampling discards the in-plane dose origin.
+- Validate gamma inputs and preserve fractional criteria.
+- Reject out-of-bounds dose profiles.
+- Reject invalid calibration regions and identify the failing ROI.
+- `CalibrationData` rejects non-finite or negative doses, non-finite pixel values
+  (including `pre_irrad`) and a `pre_irrad` shape that differs from `pixel_values`,
+  naming the offending index or row and channel.
 
 ### Fixed
 - `Calibration` warns when a film with more dose is not darker than the one before it in the red channel, naming the two doses. Doses listed in a different order from the films used to give a wrong calibration without a clear message.
@@ -39,8 +50,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `MickeSolver`, `WeightedSolver`, `SmoothedPerturbationSolver`, `solve_perturbation` and `fit_dose_and_perturbation` raise `ValueError` naming `n_iterations` unless it is an integer >= 1. Before, 0 or a negative value silently skipped the Gauss-Newton loop and a float gave a bare `TypeError` (#102).
 - `register_auto`, `register_manual` and `apply_rigid_transform` validate their inputs and raise `ValueError` naming the argument: `pixel_size_mm` must be finite and > 0, `max_shift_mm` and `max_angle_deg` finite and >= 0, `dose_threshold_pct` in [0, 100], images 2-D, and `register_auto` doses finite. Before, a zero pixel size gave `ZeroDivisionError` and negative limits an obscure scipy error (#99).
 - Loading a TIFF with one or two channels no longer fails with a bare `IndexError`: a single-channel (H, W, 1) array loads as grayscale and a two-channel array raises a `ValueError` asking for an RGB or grayscale scan (#98).
+- `Calibration.from_arrays` validates doses and pixel values before sorting, so
+  errors name the caller's index and value; mismatched array lengths now raise a
+  `ValueError` naming the lengths instead of a numpy error.
+- Web API: a non-DICOM RT Plan upload to the SR (or RT Dose) export endpoint now
+  returns 422 naming the RT Plan instead of 500; the check lives in `_select_geometry`.
+- `resample_to_film` warns (`UserWarning`) with the number of film pixels that fall
+  outside the dose grid and are filled with 0 Gy, and raises `ValueError` for a
+  non-positive or non-finite `film_pixel_size_mm`, a non-positive `film_shape`
+  entry, or a `slice_index` out of range.
+- A missing `--lateral` correction file in `calibrate`, `solve` or `batch-qa` now
+  exits 1 with `Error: <path> not found` instead of a traceback.
 
 ### Added
+- `benchmarks/measured_film.py` checks every dose solver on one real scanned film with a known dose and a treatment plan. Results and limits are in `benchmarks/measured_film.md`. It is one sample film, not a validation.
+- The `DoseMap.uncertainty` documentation says what the value means for each method, and that it never includes calibration error.
 - `batch-qa` takes `--ref-plane axial|coronal|sagittal` with `--ref-position-mm MM`, and `extract_plane` does the same in Python, to compare a film with the plane of the dose volume it lay in. Before, a dose volume always gave its axial slice with the highest dose, without saying so, which is the wrong plane for a film across a beam from above. That is still the default, now with a warning naming the slice.
 - `chromadose gamma`, `batch-qa` and `export-sr` take `--local` for a local dose criterion: a percentage of the reference dose at each point instead of its maximum. AAPM TG-218 sets its pass limits for global gamma and describes local gamma as the more sensitive check. Results without `--local` are unchanged (#139).
 - `RTDose` has `orientation` and `slice_positions_mm`, read from the file. `resample_to_film(film_origin_mm=...)` raises `ValueError` for a dose that is not axial with columns along +x and rows along +y, which it used to place wrongly without a message.
@@ -77,34 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   weights of every ensemble member, no pickle) and load it back with identical
   predictions.
 
-### Changed
-- `compare_profiles` computes the distance-to-agreement its module promised: `ProfileComparison.dta_mm`, the distance from each reference point to the nearest place where the evaluated profile, linear between samples, has the same dose. NaN where it never has (#142).
-- `load_dicom_dose` raises `ValueError` when `DoseUnits` is present and not
-  `GY` (e.g. `RELATIVE`) instead of returning relative dose as Gy, and warns
-  when `PixelSpacing` is missing and 1.0 mm is assumed.
-- Warn when film resampling discards the in-plane dose origin.
-- Validate gamma inputs and preserve fractional criteria.
-- Reject out-of-bounds dose profiles.
-- Reject invalid calibration regions and identify the failing ROI.
-- `CalibrationData` rejects non-finite or negative doses, non-finite pixel values
-  (including `pre_irrad`) and a `pre_irrad` shape that differs from `pixel_values`,
-  naming the offending index or row and channel.
-
 ### Deprecated
 - `calibrate --dpi` is ignored and prints a warning. It will be removed in 1.0.
-
-### Fixed
-- `Calibration.from_arrays` validates doses and pixel values before sorting, so
-  errors name the caller's index and value; mismatched array lengths now raise a
-  `ValueError` naming the lengths instead of a numpy error.
-- Web API: a non-DICOM RT Plan upload to the SR (or RT Dose) export endpoint now
-  returns 422 naming the RT Plan instead of 500; the check lives in `_select_geometry`.
-- `resample_to_film` warns (`UserWarning`) with the number of film pixels that fall
-  outside the dose grid and are filled with 0 Gy, and raises `ValueError` for a
-  non-positive or non-finite `film_pixel_size_mm`, a non-positive `film_shape`
-  entry, or a `slice_index` out of range.
-- A missing `--lateral` correction file in `calibrate`, `solve` or `batch-qa` now
-  exits 1 with `Error: <path> not found` instead of a traceback.
 
 ## [0.10.0] — 2026-12-11
 
