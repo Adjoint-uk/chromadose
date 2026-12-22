@@ -14,10 +14,10 @@ clinical-use claims.
 ```bash
 git clone https://github.com/Adjoint-uk/chromadose
 cd chromadose/chromadose   # the installable package lives one level down
-uv sync                    # installs the project + dev deps
-uv run pytest -q           # 92 tests should pass
-uv run mypy src            # strict type checks
-uv run ruff check          # lint
+uv sync --extra dev --extra dicom   # installs the project + dev deps
+uv run pytest -q           # all tests should pass
+uv run mypy src/chromadose/   # strict type checks
+uv run ruff check src/     # lint
 uv run mkdocs serve        # preview the docs site
 ```
 
@@ -55,14 +55,13 @@ Good first issues are labelled `good first issue` on GitHub.
 
 ### Submit a pull request
 
-1. Fork and create a feature branch off `master`.
+1. Fork and create a feature branch off `main`.
 2. Make your change with tests covering the new behaviour.
 3. Run the full check suite locally:
    ```bash
    uv run pytest -q
-   uv run mypy src
-   uv run ruff check
-   uv run ruff format --check
+   uv run mypy src/chromadose/
+   uv run ruff check src/
    ```
 4. Update docs under `docs/` if you've changed user-visible behaviour.
 5. Add a CHANGELOG entry under `## [Unreleased]`.
@@ -103,7 +102,6 @@ See the [GitHub Issues](https://github.com/Adjoint-uk/chromadose/issues) and [mi
   TPS reference dose, for the validation publication (M3)
 - **Pre-trained ANN weights** — for common scanner/film combinations
 - **FLASH dose-rate correction** — for ultra-high dose rate research
-- **DICOM RT Dose export** — round-tripping film dose back to TPS
 - **Example notebooks** — real-world workflows for the docs site
 - **Scanner-specific calibration recipes** — Epson, HP, Microtek, etc.
 
