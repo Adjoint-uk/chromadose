@@ -24,6 +24,10 @@ on:
         description: "Space-separated branch names to check instead of claude/* (same merged checks apply)"
         required: false
         default: ""
+      force:
+        description: "Delete the named branches even if their work can't be matched to main (needs branches; open PRs still block)"
+        type: boolean
+        default: false
       dry_run:
         description: "Only report, delete nothing"
         type: boolean
@@ -46,6 +50,7 @@ jobs:
       MIN_AGE_DAYS: "2"
       DRY_RUN: ${{ inputs.dry_run || 'false' }}
       BRANCHES: ${{ inputs.branches }}
+      FORCE: ${{ inputs.force && inputs.branches != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -78,7 +83,9 @@ jobs:
             if [ "$open" != "0" ]; then echo "skip $b: open PR"; continue; fi
 
             why=""
-            if [ "$(gh api "repos/$REPO/pulls?state=closed&head=${REPO%%/*}:$b" \
+            if [ "$FORCE" = "true" ]; then
+              why="forced by manual run"
+            elif [ "$(gh api "repos/$REPO/pulls?state=closed&head=${REPO%%/*}:$b" \
                     --jq "[.[] | select(.merged_at != null and .head.sha == \"$tip\")] | length")" != "0" ]; then
               why="merged PR with this head"
             else
