@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `benchmarks/measured_film.py` checks every dose solver on one real scanned film with a known dose and a treatment plan. Results and limits are in `benchmarks/measured_film.md`. It is one sample film, not a validation.
+- The `DoseMap.uncertainty` documentation says what the value means for each method, and that it never includes calibration error.
+
 ### Changed
 - The PDF report with a reference shows the difference between film and reference and a profile across the field, so a shift that passes gamma can be seen. Its axes are in mm, the pixel size that gamma used is stated next to the pass rate, and every page carries the chromadose version and "research use only".
 - `gamma_2d` interpolates the evaluated dose between pixels, as PyMedPhys does and as the definition of gamma requires, with a new argument `interp_fraction`. Before, it compared pixel centres only, which failed points that agree. **Pass rates rise**, most on coarse grids: for a synthetic field moved 1.3 mm, 2%/2mm gives 99.7 % instead of 39 % on a 2 mm grid (PyMedPhys 99.7 %) and 100 % instead of 94 % on a 1 mm grid. This applies to the command line, `batch-qa`, the reports and the web app. `interp_fraction=0` gives the earlier results.
