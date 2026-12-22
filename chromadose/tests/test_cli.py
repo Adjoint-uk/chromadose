@@ -944,6 +944,16 @@ class TestLocalGamma:
         assert f"Gamma Analysis: 3%/3mm {'local' if local else 'global'}" in out
         assert f"Pass rate: {self._expected(local)}" in out
 
+    @pytest.mark.parametrize("local", [False, True])
+    def test_report(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, local: bool) -> None:
+        given = {}
+        monkeypatch.setattr("chromadose.io.report.generate_report", lambda *a, **kw: given.update(kw))
+        args = [*self._save(tmp_path), "-o", str(tmp_path / "report.pdf"), *(["--local"] if local else [])]
+        assert main(["report", *args]) == 0
+        gamma = given["gamma_result"]
+        assert gamma.criteria == f"3%/3mm {'local' if local else 'global'}"
+        assert f"{gamma.pass_rate * 100:.1f}%" == self._expected(local)
+
     @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
     @pytest.mark.parametrize("local", [False, True])
     def test_export_sr(self, tmp_path: Path, capsys: pytest.CaptureFixture[str], local: bool) -> None:

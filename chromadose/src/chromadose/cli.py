@@ -120,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     report_parser.add_argument("--reference", help="Reference dose (.npy); enables the gamma page")
     report_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
     report_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    report_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     report_parser.add_argument("--cal", help="Calibration JSON for per-channel info")
     report_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
     report_parser.add_argument("--method", default="micke", help="Method name for the report")
@@ -677,6 +678,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
             distance_criteria_mm=args.dta_crit,
             pixel_size_mm=_pixel_size(args),
             dose_threshold_pct=args.threshold,
+            dose_criteria_is_global=not args.local,
         )
 
     generate_report(
