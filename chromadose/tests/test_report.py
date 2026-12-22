@@ -3,6 +3,7 @@
 import tempfile
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -144,3 +145,51 @@ class TestReportValidation:
             with pytest.raises(FileNotFoundError, match="nope"):
                 generate_report(path, dm)
             assert not path.parent.exists()
+
+
+@pytest.fixture
+def pages(monkeypatch: pytest.MonkeyPatch) -> list:
+    """The report's figures, kept open so that their contents can be read."""
+    figures: list = []
+    monkeypatch.setattr(plt, "close", figures.append)
+    yield figures
+    monkeypatch.undo()
+    plt.close("all")
+
+
+def _texts(figure) -> str:  # type: ignore[no-untyped-def]
+    return "\n".join(t.get_text() for t in figure.texts)
+
+
+def test_report_with_gamma_has_mm_axes_and_states_the_pixel_size(tmp_path: Path, pages: list) -> None:
+    dm = _make_dose_map()
+    reference = np.roll(dm.dose, 1, axis=1)
+    gamma = gamma_2d(reference, dm.dose, pixel_size_mm=0.5)
+    generate_report(tmp_path / "r.pdf", dm, gamma_result=gamma, reference_dose=reference)
+
+    first, second = pages
+    measured, _, difference, profile = first.axes[:4]
+    assert measured.get_xlabel() == "Column (mm)"
+    assert measured.images[0].get_extent() == pytest.approx((-0.25, 14.75, 9.75, -0.25))
+    expected = (dm.dose - reference) / reference.max() * 100
+    np.testing.assert_allclose(difference.images[0].get_array(), expected)
+    reference_line, film_line = profile.lines
+    assert film_line.get_xdata()[-1] == pytest.approx(14.5)
+    np.testing.assert_allclose(film_line.get_ydata(), dm.dose[0])
+    np.testing.assert_allclose(reference_line.get_ydata(), reference[0])
+    assert "Pixel size: 0.5 mm" in _texts(second)
+    for page in pages:
+        assert "Research use only" in _texts(page)
+
+
+def test_report_without_gamma_has_pixel_axes(tmp_path: Path, pages: list) -> None:
+    dm = _make_dose_map()
+    generate_report(tmp_path / "r.pdf", dm, reference_dose=dm.dose)
+    assert pages[0].axes[0].get_xlabel() == "Column (pixels)"
+
+
+@pytest.mark.parametrize("fill", [0.0, np.nan])
+def test_report_with_empty_reference(tmp_path: Path, fill: float) -> None:
+    dm = _make_dose_map()
+    out = generate_report(tmp_path / "r.pdf", dm, reference_dose=np.full(dm.shape, fill))
+    assert out.stat().st_size > 0

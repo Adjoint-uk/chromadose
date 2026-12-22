@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from chromadose.analysis.gamma import gamma_2d
+from chromadose.cli import main
 
 
 class TestGamma2D:
@@ -293,3 +294,48 @@ class TestInterpolation:
     def test_invalid_interp_fraction(self, value: object) -> None:
         with pytest.raises(ValueError, match="interp_fraction"):
             gamma_2d(np.ones((3, 3)), np.ones((3, 3)), interp_fraction=value)  # type: ignore[arg-type]
+
+
+class TestGammaSummary:
+    """mean_gamma and max_gamma_found."""
+
+    def test_uniform_difference(self) -> None:
+        # 1.5 % everywhere against 3 %: gamma is 0.5 at every point.
+        ref = np.full((20, 20), 2.0)
+        result = gamma_2d(ref, ref * 1.015)
+        assert result.mean_gamma == pytest.approx(0.5)
+        assert result.max_gamma_found == pytest.approx(0.5)
+
+    def test_ignores_points_not_evaluated(self) -> None:
+        ref = np.full((20, 20), 2.0)
+        ref[:, :5] = np.nan
+        ref[:, 5:8] = 0.01  # below the threshold
+        result = gamma_2d(ref, np.full((20, 20), 2.03))
+        evaluated = result.gamma_map[:, 8:]
+        assert result.mean_gamma == pytest.approx(evaluated.mean())
+        assert result.max_gamma_found == evaluated.max()
+
+    def test_maximum_is_the_cap(self) -> None:
+        ref = np.full((20, 20), 2.0)
+        result = gamma_2d(ref, ref * 2, max_gamma=1.5)
+        assert result.max_gamma_found == result.metadata["max_gamma"] == 1.5
+
+    def test_nan_without_a_numpy_warning_when_nothing_was_evaluated(self) -> None:
+        with pytest.warns(UserWarning, match="evaluated no points"):
+            result = gamma_2d(np.zeros((5, 5)), np.zeros((5, 5)))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert np.isnan(result.mean_gamma)
+            assert np.isnan(result.max_gamma_found)
+
+    @pytest.mark.parametrize(
+        ("factor", "line"),
+        [(1.015, "Mean gamma: 0.50, maximum: 0.50\n"), (2.0, "Mean gamma: 2.00, maximum: >= 2.00\n")],
+    )
+    def test_cli_prints_both(self, tmp_path, capsys, factor: float, line: str) -> None:  # type: ignore[no-untyped-def]
+        ref = np.full((20, 20), 2.0)
+        np.save(tmp_path / "ref.npy", ref)
+        np.save(tmp_path / "meas.npy", ref * factor)
+        args = ["--measured", str(tmp_path / "meas.npy"), "--reference", str(tmp_path / "ref.npy")]
+        assert main(["gamma", *args, "--pixel-size", "1"]) == 0
+        assert line in capsys.readouterr().out

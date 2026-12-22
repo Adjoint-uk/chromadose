@@ -62,6 +62,7 @@ result = gamma_2d(
     evaluated=dose_map.dose,
     dose_criteria=3.0,        # 3%
     distance_criteria_mm=3.0, # 3mm
+    pixel_size_mm=film.pixel_size_mm,  # without it, 1 mm is assumed
 )
 print(f"Pass rate: {result.pass_rate * 100:.1f}%")
 ```
@@ -75,6 +76,7 @@ generate_report(
     "qa_report.pdf",
     dose_map,
     gamma_result=result,
+    reference_dose=tps_dose,
     title="IMRT QA Report",
     patient_id="PATIENT001",
 )
@@ -85,8 +87,9 @@ generate_report(
 ```bash
 chromadose calibrate --films cal*.tif --doses 0 0.5 1 2 4 7 9 -o cal.json
 chromadose solve --film treatment.tif --cal cal.json --method micke -o dose.npy
-chromadose gamma --measured dose.npy --reference tps.npy --criteria 3/3
-chromadose report --measured dose.npy --reference tps.npy -o report.pdf
+# A .npy file has no scale: give the film's pixel size, 25.4 / scan DPI (here 150 dpi)
+chromadose gamma --measured dose.npy --reference tps.npy --criteria 3/3 --pixel-size 0.1693
+chromadose report --measured dose.npy --reference tps.npy --pixel-size 0.1693 -o report.pdf
 ```
 
 ## Installation

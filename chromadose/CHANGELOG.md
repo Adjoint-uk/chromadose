@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The PDF report with a reference shows the difference between film and reference and a profile across the field, so a shift that passes gamma can be seen. Its axes are in mm, the pixel size that gamma used is stated next to the pass rate, and every page carries the chromadose version and "research use only".
 - `gamma_2d` interpolates the evaluated dose between pixels, as PyMedPhys does and as the definition of gamma requires, with a new argument `interp_fraction`. Before, it compared pixel centres only, which failed points that agree. **Pass rates rise**, most on coarse grids: for a synthetic field moved 1.3 mm, 2%/2mm gives 99.7 % instead of 39 % on a 2 mm grid (PyMedPhys 99.7 %) and 100 % instead of 94 % on a 1 mm grid. This applies to the command line, `batch-qa`, the reports and the web app. `interp_fraction=0` gives the earlier results.
 - `ANNCalibration.fit` computes its gradient by backpropagation instead of one forward pass per weight, about 20 times faster in a small benchmark (8 hidden neurons, 500 iterations: 2.6 s to 0.1 s). Fitted weights differ slightly from earlier versions because the old gradient was approximate; the file format is unchanged (#120).
 - `gamma_2d` ignores NaN voxels in the reference dose: they are not evaluated, are left out of the maximum used for the dose criterion and threshold, and are not in the pass-rate denominator. A reference that is entirely NaN raises `ValueError`. Before, a single NaN made the maximum NaN and nothing was evaluated (#112).
@@ -37,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - `batch-qa` takes `--ref-plane axial|coronal|sagittal` with `--ref-position-mm MM`, and `extract_plane` does the same in Python, to compare a film with the plane of the dose volume it lay in. Before, a dose volume always gave its axial slice with the highest dose, without saying so, which is the wrong plane for a film across a beam from above. That is still the default, now with a warning naming the slice.
+- `chromadose gamma`, `batch-qa` and `export-sr` take `--local` for a local dose criterion: a percentage of the reference dose at each point instead of its maximum. AAPM TG-218 sets its pass limits for global gamma and describes local gamma as the more sensitive check. Results without `--local` are unchanged (#139).
 - `RTDose` has `orientation` and `slice_positions_mm`, read from the file. `resample_to_film(film_origin_mm=...)` raises `ValueError` for a dose that is not axial with columns along +x and rows along +y, which it used to place wrongly without a message.
 - `chromadose gamma` and `batch-qa` take `--align-mm MAX`, which moves the reference onto the film before gamma and reports the shift; `gamma --save-reference` keeps the moved reference for `report` and `export-sr`. On the sample film in this repo, 3%/3mm gamma goes from 43% (centred) to 99.9% (moved 1.7 mm, 8.0 mm and 0.8 degrees). Off by default, because it hides a real setup error of that size.
 - `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
@@ -46,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   along y. Default (None) is unchanged, centred with the origin warning.
   `chromadose batch-qa --film-origin-mm X Y` passes it for DICOM references
   (ignored with a note for a `.npy` reference).
+- `chromadose report` takes `--criteria` and `--threshold`, as `chromadose gamma` does. Before, the PDF always showed 3%/3mm, whatever had been used for the gamma analysis (#140).
 - `load_rt_plan_reference(path)` returns the (SOPClassUID, SOPInstanceUID) of an
   RT Plan file. `chromadose export-dicom --rtplan plan.dcm` now uses it to write
   `ReferencedRTPlanSequence`, so the RT Dose file is DICOM-conformant and no
@@ -57,6 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `chromadose solve --method multigaussian|ann --cal <file>` loads the method's
   own calibration JSON (checked against its `type` field; a mismatch exits 2)
   and solves with it. `batch-qa` and the other methods are unchanged.
+- `GammaResult` has `mean_gamma` and `max_gamma_found`, and `chromadose gamma` prints both: two films with the same pass rate can fail very differently. A maximum at the cap is printed as `>= 2.00` (#143).
 - `make_solver(method, calibration=None)` returns a ready solver instance for
   all six methods; `ann` and `multigaussian` take their calibration object and
   raise `TypeError` if it is missing or of the wrong type. `get_solver` is

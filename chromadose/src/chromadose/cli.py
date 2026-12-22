@@ -48,6 +48,12 @@ _ALIGN_HELP = (
 )
 
 
+_LOCAL_HELP = (
+    "Local gamma: the dose criterion is a percentage of the reference dose at each point, "
+    "not of its maximum (default: global)"
+)
+
+
 def _positive_mm(value: str) -> float:
     """argparse type: a finite length in mm greater than 0."""
     try:
@@ -100,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     gamma_parser.add_argument("--reference", required=True, help="Reference dose (.npy)")
     gamma_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
     gamma_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    gamma_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     gamma_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
     gamma_parser.add_argument("--align-mm", type=_positive_mm, default=None, metavar="MAX", help=_ALIGN_HELP)
     gamma_parser.add_argument("--save-reference", metavar="FILE",
@@ -110,7 +117,9 @@ def main(argv: list[str] | None = None) -> int:
     # --- report ---
     report_parser = subparsers.add_parser("report", help="Generate PDF QA report")
     report_parser.add_argument("--measured", required=True, help="Measured dose (.npy)")
-    report_parser.add_argument("--reference", help="Reference dose (.npy)")
+    report_parser.add_argument("--reference", help="Reference dose (.npy); enables the gamma page")
+    report_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
+    report_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
     report_parser.add_argument("--cal", help="Calibration JSON for per-channel info")
     report_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
     report_parser.add_argument("--method", default="micke", help="Method name for the report")
@@ -131,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     batch_parser.add_argument("--ref", help="Shared reference dose (.npy or DICOM RT Dose)")
     batch_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm) for gamma, e.g. '3/3'")
     batch_parser.add_argument("--threshold", type=float, default=10.0, help="Gamma dose threshold (%%)")
+    batch_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     batch_parser.add_argument("--pixel-size", type=float, default=None,
                               help="Film pixel size in mm (used for gamma and DICOM resampling). "
                                    "Default: derived from each film's TIFF resolution")
@@ -192,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     sr_parser.add_argument("--reference", help="Reference dose (.npy); enables gamma section")
     sr_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
     sr_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    sr_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     sr_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
     sr_parser.add_argument("--method", default="", help="Dosimetry method name")
     sr_parser.add_argument("--film-type", default="", help="Film model, e.g. EBT3")
@@ -539,7 +550,7 @@ def _pixel_size(args: argparse.Namespace) -> float:
     return _FALLBACK_PIXEL_SIZE_MM
 
 
-_CRITERIA_COMMANDS = ("gamma", "batch-qa", "export-sr")
+_CRITERIA_COMMANDS = ("gamma", "report", "batch-qa", "export-sr")
 
 
 def _parse_criteria(parser: argparse.ArgumentParser, value: str) -> tuple[float, float]:
@@ -609,12 +620,16 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
         distance_criteria_mm=args.dta_crit,
         pixel_size_mm=pixel_size,
         dose_threshold_pct=args.threshold,
+        dose_criteria_is_global=not args.local,
     )
 
     print(f"Gamma Analysis: {result.criteria}")
     print(f"  Pass rate: {result.pass_rate * 100:.1f}%")
     print(f"  Points evaluated: {result.points_evaluated}")
     print(f"  Points passed: {result.points_passed}")
+    if result.points_evaluated:
+        capped = result.max_gamma_found >= result.metadata["max_gamma"]
+        print(f"  Mean gamma: {result.mean_gamma:.2f}, maximum: {'>= ' if capped else ''}{result.max_gamma_found:.2f}")
 
     if args.output:
         np.save(args.output, result.gamma_map)
@@ -656,7 +671,13 @@ def _cmd_report(args: argparse.Namespace) -> int:
     gamma_result = None
     if reference is not None:
         from chromadose.analysis.gamma import gamma_2d
-        gamma_result = gamma_2d(reference, measured, pixel_size_mm=_pixel_size(args))
+        gamma_result = gamma_2d(
+            reference, measured,
+            dose_criteria=args.dose_crit,
+            distance_criteria_mm=args.dta_crit,
+            pixel_size_mm=_pixel_size(args),
+            dose_threshold_pct=args.threshold,
+        )
 
     generate_report(
         args.output, dm,
@@ -835,6 +856,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
                     distance_criteria_mm=dta_crit,
                     pixel_size_mm=pixel_size,
                     dose_threshold_pct=args.threshold,
+                    dose_criteria_is_global=not args.local,
                 )
                 np.save(outdir / f"{name}_gamma.npy", gamma.gamma_map)
                 pass_rate_pct = f"{gamma.pass_rate * 100:.1f}"
@@ -952,6 +974,7 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
             distance_criteria_mm=args.dta_crit,
             pixel_size_mm=_pixel_size(args),
             dose_threshold_pct=args.threshold,
+            dose_criteria_is_global=not args.local,
         )
 
     save_dicom_sr(

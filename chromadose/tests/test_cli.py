@@ -9,6 +9,7 @@ import pytest
 import tifffile
 
 from chromadose import __version__
+from chromadose.analysis.gamma import gamma_2d
 from chromadose.calibration import Calibration
 from chromadose.cli import main
 from chromadose.core.types import FitParams
@@ -914,3 +915,60 @@ def test_batch_qa_rejects_films_with_one_name(tmp_path: Path, capsys: pytest.Cap
     assert main(["batch-qa", *films, "--cal", str(cal), "--outdir", str(tmp_path / "out")]) == 2
     assert "more than one film is called film" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+class TestLocalGamma:
+    """--local gives what gamma_2d gives with a local dose criterion."""
+
+    @staticmethod
+    def _doses() -> tuple[np.ndarray, np.ndarray]:
+        reference = np.tile(np.linspace(0.5, 5.0, 30), (30, 1))
+        return reference, reference + 0.1  # 2 % of the maximum, up to 20 % of the local dose
+
+    def _expected(self, local: bool) -> str:
+        result = gamma_2d(*self._doses(), pixel_size_mm=5.0, dose_criteria_is_global=not local)
+        return f"{result.pass_rate * 100:.1f}%"
+
+    def _save(self, tmp_path: Path) -> list[str]:
+        reference, measured = self._doses()
+        np.save(tmp_path / "ref.npy", reference)
+        np.save(tmp_path / "meas.npy", measured)
+        return ["--measured", str(tmp_path / "meas.npy"), "--reference", str(tmp_path / "ref.npy"),
+                "--pixel-size", "5"]
+
+    @pytest.mark.parametrize("local", [False, True])
+    def test_gamma(self, tmp_path: Path, capsys: pytest.CaptureFixture[str], local: bool) -> None:
+        assert self._expected(True) != self._expected(False)
+        assert main(["gamma", *self._save(tmp_path), *(["--local"] if local else [])]) == 0
+        out = capsys.readouterr().out
+        assert f"Gamma Analysis: 3%/3mm {'local' if local else 'global'}" in out
+        assert f"Pass rate: {self._expected(local)}" in out
+
+    @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
+    @pytest.mark.parametrize("local", [False, True])
+    def test_export_sr(self, tmp_path: Path, capsys: pytest.CaptureFixture[str], local: bool) -> None:
+        from chromadose.io.dicom_sr import read_dicom_sr
+
+        sr = str(tmp_path / "sr.dcm")
+        args = [*self._save(tmp_path), "-o", sr, *(["--local"] if local else [])]
+        assert main(["export-sr", *args]) == 0
+        label = f"3%/3mm {'local' if local else 'global'}"
+        assert f"Gamma {label}: {self._expected(local)} pass" in capsys.readouterr().out
+        assert read_dicom_sr(sr)["Gamma criteria"] == label
+
+    @pytest.mark.parametrize("local", [False, True])
+    def test_batch_qa(self, tmp_path: Path, capsys: pytest.CaptureFixture[str], local: bool) -> None:
+        reference, measured = self._doses()
+        np.save(tmp_path / "ref.npy", reference)
+        _write_calibration(tmp_path / "cal.json")
+        _write_synthetic_film(tmp_path / "film.tif", measured)
+        outdir = tmp_path / "out"
+        assert main([
+            "batch-qa", str(tmp_path / "film.tif"), "--cal", str(tmp_path / "cal.json"),
+            "--ref", str(tmp_path / "ref.npy"), "--pixel-size", "5", "--outdir", str(outdir),
+            *(["--local"] if local else []),
+        ]) == 0
+        label = f"3%/3mm {'local' if local else 'global'}"
+        dose = np.load(outdir / "film_dose.npy")
+        rate = gamma_2d(reference, dose, pixel_size_mm=5.0, dose_criteria_is_global=not local).pass_rate
+        assert f"gamma {label}: {rate * 100:.1f}% pass" in capsys.readouterr().out
