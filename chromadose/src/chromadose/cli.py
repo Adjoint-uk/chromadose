@@ -134,6 +134,13 @@ def main(argv: list[str] | None = None) -> int:
     batch_parser.add_argument("--pixel-size", type=float, default=None,
                               help="Film pixel size in mm (used for gamma and DICOM resampling). "
                                    "Default: derived from each film's TIFF resolution")
+    batch_parser.add_argument("--ref-plane", choices=["axial", "coronal", "sagittal"], default=None,
+                              help="Plane the film lay in, for a DICOM --ref holding a dose volume; "
+                                   "needs --ref-position-mm. A film across a beam from above is "
+                                   "coronal. Default: the axial slice with the highest dose")
+    batch_parser.add_argument("--ref-position-mm", type=float, default=None, metavar="MM",
+                              help="Patient coordinate of --ref-plane in mm: z for axial, "
+                                   "y for coronal, x for sagittal")
     batch_parser.add_argument("--film-origin-mm", nargs=2, type=float, default=None,
                               metavar=("X", "Y"),
                               help="Patient-coordinate (x, y) in mm of the centre of the first "
@@ -679,6 +686,27 @@ def _load_reference_source(path: str) -> NDArray[np.floating] | RTDose:
     return load_dicom_dose(p)
 
 
+def _choose_reference_plane(rt_dose: RTDose, plane: str | None, position_mm: float | None) -> RTDose:
+    """Return the plane of a dose volume the films are compared with, and say which it is."""
+    from chromadose.io.dicom import extract_plane
+
+    if plane is not None and position_mm is not None:
+        chosen = extract_plane(rt_dose, plane, position_mm)
+        print(f"Reference: {plane} plane at {position_mm:g} mm")
+        return chosen
+    if rt_dose.n_slices > 1:
+        index, _ = rt_dose.max_dose_slice()
+        where = f"slice {index + 1} of {rt_dose.n_slices}"
+        if rt_dose.slice_positions_mm is not None:
+            where += f", at {rt_dose.slice_positions_mm[index]:g} mm"
+        print(
+            f"Warning: the reference is a dose volume; using the slice with the highest dose ({where}). "
+            "If the film lay in another plane, set --ref-plane and --ref-position-mm.",
+            file=sys.stderr,
+        )
+    return rt_dose
+
+
 def _reference_for_film(
     ref_source: NDArray[np.floating] | RTDose,
     film_shape: tuple[int, int],
@@ -735,6 +763,10 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
         return 2
     solver = get_solver(args.method)()
 
+    if (args.ref_plane is None) != (args.ref_position_mm is None):
+        print("Error: --ref-plane and --ref-position-mm go together", file=sys.stderr)
+        return 2
+
     # Load the shared reference once — parsing a DICOM RT Dose (or even a .npy)
     # on every film would dominate the runtime of a large batch. A failure here
     # is fatal since the requested gamma analysis can't run for any film.
@@ -742,11 +774,15 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
     if args.ref:
         try:
             ref_source = _load_reference_source(args.ref)
+            if not isinstance(ref_source, np.ndarray):
+                ref_source = _choose_reference_plane(ref_source, args.ref_plane, args.ref_position_mm)
         except Exception as exc:  # noqa: BLE001
             print(f"Error loading reference '{args.ref}': {exc}", file=sys.stderr)
             return 1
         if args.film_origin_mm is not None and isinstance(ref_source, np.ndarray):
             print("Note: --film-origin-mm is ignored for a .npy reference.", file=sys.stderr)
+        if args.ref_plane is not None and isinstance(ref_source, np.ndarray):
+            print("Note: --ref-plane is ignored for a .npy reference.", file=sys.stderr)
 
     film_origin: tuple[float, float] | None = None
     if args.film_origin_mm is not None:

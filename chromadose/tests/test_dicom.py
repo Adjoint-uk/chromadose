@@ -10,7 +10,13 @@ import importlib.util
 import numpy as np
 import pytest
 
-from chromadose.io.dicom import RTDose, load_dicom_dose, resample_to_film, save_dicom_dose
+from chromadose.io.dicom import (
+    RTDose,
+    extract_plane,
+    load_dicom_dose,
+    resample_to_film,
+    save_dicom_dose,
+)
 
 _HAS_PYDICOM = importlib.util.find_spec("pydicom") is not None
 requires_pydicom = pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
@@ -518,3 +524,105 @@ def test_film_origin_anisotropic_spacing_row_is_y_col_is_x():
     r, c = np.unravel_index(np.argmax(out), out.shape)
     assert (r, c) == (5, 5)
     assert out[r, c] == pytest.approx(7.0)
+
+
+def _dose_at(x, y, z):
+    """A dose that is linear in each patient coordinate, so interpolation is exact."""
+    return 100.0 + 0.5 * np.asarray(x) + 0.03 * np.asarray(y) - 0.2 * np.asarray(z)
+
+
+def _linear_volume(sign_x: int = 1, sign_y: int = 1, sign_z: int = 1) -> RTDose:
+    """8 slices x 10 rows x 12 columns, with axes running along +/- x, y and z."""
+    x = -10.0 + sign_x * 2.5 * np.arange(12)
+    y = 30.0 + sign_y * 2.0 * np.arange(10)
+    z = -5.0 + sign_z * 3.0 * np.arange(8)
+    zz, yy, xx = np.meshgrid(z, y, x, indexing="ij")
+    return RTDose(
+        dose=_dose_at(xx, yy, zz), pixel_spacing_mm=(2.0, 2.5), origin_mm=(-10.0, 30.0, -5.0),
+        orientation=(sign_x, 0, 0, 0, sign_y, 0), slice_positions_mm=tuple(z),
+    )
+
+
+class TestExtractPlane:
+    @pytest.mark.parametrize("signs", [(1, 1, 1), (-1, -1, 1), (1, 1, -1)])
+    @pytest.mark.parametrize(
+        ("plane", "axis"), [("axial", 2), ("coronal", 1), ("sagittal", 0)],
+    )
+    def test_dose_and_position_of_every_pixel(self, signs, plane, axis) -> None:
+        vol = _linear_volume(*signs)
+        # A position between two grid planes, inside the grid for every sign.
+        first = vol.origin_mm[axis]
+        position = first + signs[axis] * 7.3
+        got = extract_plane(vol, plane, position)
+
+        assert got.n_slices == 1
+        _, rows, cols = got.dose.shape
+        along_row, along_col = np.array(got.orientation[:3]), np.array(got.orientation[3:])
+        points = (
+            np.array(got.origin_mm)
+            + np.arange(rows)[:, None, None] * got.pixel_spacing_mm[0] * along_col
+            + np.arange(cols)[None, :, None] * got.pixel_spacing_mm[1] * along_row
+        )
+        np.testing.assert_allclose(points[..., axis], position)
+        np.testing.assert_allclose(got.dose[0], _dose_at(*np.moveaxis(points, -1, 0)))
+
+    def test_layout_head_at_the_top(self) -> None:
+        vol = _linear_volume()
+        assert extract_plane(vol, "coronal", 35.0).orientation == (1, 0, 0, 0, 0, -1)
+        assert extract_plane(vol, "sagittal", 0.0).orientation == (0, 1, 0, 0, 0, -1)
+        assert extract_plane(vol, "coronal", 35.0).origin_mm == (-10.0, 35.0, 16.0)
+
+    def test_last_plane_of_the_grid_is_allowed(self) -> None:
+        got = extract_plane(_linear_volume(), "axial", 16.0)
+        np.testing.assert_allclose(got.dose[0], _linear_volume().dose[-1])
+
+    def test_errors(self) -> None:
+        vol = _linear_volume()
+        with pytest.raises(ValueError, match="plane must be"):
+            extract_plane(vol, "oblique", 0.0)
+        with pytest.raises(ValueError, match="outside the dose grid"):
+            extract_plane(vol, "coronal", 0.0)
+        with pytest.raises(ValueError, match="single slice"):
+            extract_plane(extract_plane(vol, "axial", 0.0), "axial", 0.0)
+        kwargs = {"dose": vol.dose, "pixel_spacing_mm": (2.0, 2.5), "origin_mm": vol.origin_mm}
+        with pytest.raises(ValueError, match="not known"):
+            extract_plane(RTDose(**kwargs), "axial", 0.0)
+        with pytest.raises(ValueError, match="not axial"):
+            extract_plane(RTDose(**kwargs, orientation=(1, 0, 0, 0, 0, -1)), "axial", 0.0)
+        uneven = (0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 9.0)
+        with pytest.raises(ValueError, match="evenly spaced"):
+            extract_plane(RTDose(**kwargs, slice_positions_mm=uneven), "axial", 0.5)
+
+
+def test_film_origin_refuses_a_dose_that_is_not_axial() -> None:
+    coronal = extract_plane(_linear_volume(), "coronal", 35.0)
+    with pytest.raises(ValueError, match="needs an axial dose"):
+        resample_to_film(coronal, (5, 5), 1.0, film_origin_mm=(0.0, 0.0))
+
+
+@requires_pydicom
+@pytest.mark.parametrize(
+    ("offsets", "expected"),
+    [
+        ([0, 3, 6], (-5.0, -2.0, 1.0)),  # offsets from ImagePositionPatient
+        ([-5, -2, 1], (-5.0, -2.0, 1.0)),  # the patient z itself
+        ([0, -3, -6], (-5.0, -8.0, -11.0)),
+        (None, None),
+    ],
+)
+def test_slice_positions_and_orientation_are_read(tmp_path, offsets, expected) -> None:
+    import pydicom
+
+    path = tmp_path / "dose.dcm"
+    save_dicom_dose(np.ones((3, 4, 5)), path, origin_mm=(1.0, 2.0, -5.0), slice_spacing_mm=3.0)
+    ds = pydicom.dcmread(path)
+    ds.ImageOrientationPatient = [-1, 0, 0, 0, -1, 0]
+    if offsets is None:
+        del ds.GridFrameOffsetVector
+    else:
+        ds.GridFrameOffsetVector = offsets
+    ds.save_as(path)
+
+    rt = load_dicom_dose(path)
+    assert rt.slice_positions_mm == expected
+    assert rt.orientation == (-1, 0, 0, 0, -1, 0)

@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Loading a TIFF with one or two channels no longer fails with a bare `IndexError`: a single-channel (H, W, 1) array loads as grayscale and a two-channel array raises a `ValueError` asking for an RGB or grayscale scan (#98).
 
 ### Added
+- `batch-qa` takes `--ref-plane axial|coronal|sagittal` with `--ref-position-mm MM`, and `extract_plane` does the same in Python, to compare a film with the plane of the dose volume it lay in. Before, a dose volume always gave its axial slice with the highest dose, without saying so, which is the wrong plane for a film across a beam from above. That is still the default, now with a warning naming the slice.
+- `RTDose` has `orientation` and `slice_positions_mm`, read from the file. `resample_to_film(film_origin_mm=...)` raises `ValueError` for a dose that is not axial with columns along +x and rows along +y, which it used to place wrongly without a message.
 - `chromadose gamma` and `batch-qa` take `--align-mm MAX`, which moves the reference onto the film before gamma and reports the shift; `gamma --save-reference` keeps the moved reference for `report` and `export-sr`. On the sample film in this repo, 3%/3mm gamma goes from 43% (centred) to 99.9% (moved 1.7 mm, 8.0 mm and 0.8 degrees). Off by default, because it hides a real setup error of that size.
 - `resample_to_film(..., film_origin_mm=(x, y))` places the film in patient
   coordinates: the dose axes come from the RT Dose `ImagePositionPatient`
