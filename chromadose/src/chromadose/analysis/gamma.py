@@ -19,8 +19,10 @@ Where:
 The evaluated dose is known only at pixel centres, but the definition searches
 every position. Comparing pixel centres alone fails points that agree, and does
 so more the coarser the pixels are relative to ΔdM. After a search over the pixel
-centres, the evaluated dose is therefore interpolated linearly between them, in
-steps of at most ΔdM / ``interp_fraction``. Offsets are searched outwards, and a
+centres, the evaluated dose is therefore interpolated linearly between them, on
+grid lines at most ΔdM / ``interp_fraction`` apart. Along each step of a grid line
+the dose is linear, so the smallest Γ on it is found exactly; a steep gradient with
+a tight dose criterion needs no finer steps. Offsets are searched outwards, and a
 point is finished once the distance term alone exceeds the gamma it already has.
 """
 
@@ -64,7 +66,7 @@ def gamma_2d(
     dose_threshold_pct: float = 10.0,
     dose_criteria_is_global: bool = True,
     max_gamma: float = 2.0,
-    interp_fraction: int = 10,
+    interp_fraction: int = 5,
 ) -> GammaResult:
     """Compute 2D gamma index between two dose distributions.
 
@@ -84,7 +86,7 @@ def gamma_2d(
             If False, uses local (per-point) dose for the % calculation.
         max_gamma: Cap gamma values at this maximum (speeds computation).
         interp_fraction: The evaluated dose is interpolated linearly between
-            pixels in steps of at most distance_criteria_mm / interp_fraction.
+            pixels, on lines at most distance_criteria_mm / interp_fraction apart.
             0 compares pixel centres only, as chromadose did before; that
             understates the pass rate unless the pixels are much smaller than
             distance_criteria_mm.
@@ -279,20 +281,15 @@ def _refine_between_pixels(
     grid are not searched.
     """
     H, W = reference.shape
-    # Whole number of steps per pixel, so that pixel centres are among the positions.
+    # Whole number of steps per pixel, so that no step crosses a pixel centre.
     per_pixel = int(np.ceil(pixel_size_mm * interp_fraction / distance_criteria_mm))
-    step_mm = pixel_size_mm / per_pixel
-    reach = int(np.floor(max_gamma * distance_criteria_mm / step_mm))
+    # Distances below are in units of the distance criterion.
+    step = pixel_size_mm / per_pixel / distance_criteria_mm
+    reach = int(np.floor(max_gamma / step))
     oy, ox = np.mgrid[-reach : reach + 1, -reach : reach + 1].reshape(2, -1)
-    r_sq = (oy**2 + ox**2) * (step_mm / distance_criteria_mm) ** 2
-    # Whole-pixel offsets this close were covered by the search over pixel centres.
-    whole = (oy % per_pixel == 0) & (ox % per_pixel == 0)
-    # Beyond the distance criterion a point fails whatever the dose, and only how far it
-    # fails is refined: every second step will do, at a quarter of the cost.
-    coarse = (oy % 2 == 0) & (ox % 2 == 0)
-    keep = np.where(r_sq <= 1.0, ~whole, coarse & (r_sq <= max_gamma**2))
-    order = np.argsort(r_sq[keep], kind="stable")
-    oy, ox, r_sq = oy[keep][order], ox[keep][order], r_sq[keep][order]
+    dist = np.hypot(oy, ox) * step
+    order = np.argsort(dist, kind="stable")
+    order = order[dist[order] <= max_gamma]
 
     y, x = np.nonzero(~np.isnan(gamma_map))
     best = gamma_map[y, x] ** 2
@@ -300,9 +297,37 @@ def _refine_between_pixels(
     scale = dose_scale[y, x]
     eval_flat = evaluated.ravel()
 
-    for dy, dx, dist_sq in zip(oy, ox, r_sq, strict=True):
-        # Farther offsets cannot improve a point whose gamma is below the distance term.
-        active = best > dist_sq
+    def dose_difference(dy: int, dx: int) -> NDArray[np.floating]:
+        """Evaluated minus reference dose, in dose criteria; NaN outside the grid."""
+        py, sub_y = divmod(dy, per_pixel)
+        px, sub_x = divmod(dx, per_pixel)
+        ey, ex = y + py, x + px
+        inside = (ey >= 0) & (ey + (sub_y > 0) < H) & (ex >= 0) & (ex + (sub_x > 0) < W)
+        corner = ey * W + ex
+        fy, fx = sub_y / per_pixel, sub_x / per_pixel
+        dose = np.zeros(corner.size)
+        for offset, weight in (
+            (0, (1 - fy) * (1 - fx)),
+            (1, (1 - fy) * fx),
+            (W, fy * (1 - fx)),
+            (W + 1, fy * fx),
+        ):
+            if weight > 0:
+                dose += weight * eval_flat.take(corner + offset, mode="clip")
+        result: NDArray[np.floating] = np.where(inside, (dose - ref) / scale, np.nan)
+        return result
+
+    for k in order:
+        dy, dx = int(oy[k]), int(ox[k])
+        # Beyond the distance criterion a point fails whatever the dose, and only how far
+        # it fails is still open: every second position will do, at a fraction of the cost.
+        beyond = dist[k] > 1.0 + step
+        if beyond and (dy % 2 or dx % 2):
+            continue
+
+        # Neither step from here reaches closer than this. Points that already do better
+        # than the distance term alone allows are finished, here and farther out.
+        active = best > max(dist[k] - step, 0.0) ** 2
         n_active = np.count_nonzero(active)
         if n_active == 0:
             break
@@ -310,24 +335,21 @@ def _refine_between_pixels(
             gamma_map[y, x] = np.sqrt(best)
             y, x, best, ref, scale = (a[active] for a in (y, x, best, ref, scale))
 
-        py, sub_y = divmod(int(dy), per_pixel)
-        px, sub_x = divmod(int(dx), per_pixel)
-        ey, ex = y + py, x + px
-        inside = (ey >= 0) & (ey + (sub_y > 0) < H) & (ex >= 0) & (ex + (sub_x > 0) < W)
-        corner = np.where(inside, ey * W + ex, 0)
-        fy, fx = sub_y / per_pixel, sub_x / per_pixel
-        dose = np.zeros(corner.size)
-        for step, weight in (
-            (0, (1 - fy) * (1 - fx)),
-            (1, (1 - fy) * fx),
-            (W, fy * (1 - fx)),
-            (W + 1, fy * fx),
+        start = dose_difference(dy, dx)
+        if beyond:
+            best = np.fmin(best, dist[k] ** 2 + start**2)
+            continue
+        for end, along in (
+            (dose_difference(dy, dx + 1), dx * step),
+            (dose_difference(dy + 1, dx), dy * step),
         ):
-            if weight > 0:
-                dose += weight * eval_flat.take(corner + step, mode="clip")
-        gamma_sq = dist_sq + ((ref - dose) / scale) ** 2
-        # fmin: a NaN dose is no match, rather than one that spreads.
-        best = np.where(inside, np.fmin(best, gamma_sq), best)
+            # Over the step the dose is linear, so gamma squared is a parabola in the
+            # fraction t of the step; its minimum is taken within the step.
+            slope = end - start
+            t = np.clip(-(along * step + start * slope) / (step**2 + slope**2), 0.0, 1.0)
+            gamma_sq = dist[k] ** 2 + t * step * (2 * along + t * step) + (start + t * slope) ** 2
+            # fmin: NaN (outside the grid, or no dose) is no match, rather than one that spreads.
+            best = np.fmin(best, gamma_sq)
 
     gamma_map[y, x] = np.sqrt(best)
 
