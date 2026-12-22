@@ -74,6 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   predictions.
 
 ### Changed
+- `compare_profiles` computes the distance-to-agreement its module promised: `ProfileComparison.dta_mm`, the distance from each reference point to the nearest place where the evaluated profile, linear between samples, has the same dose. NaN where it never has (#142).
 - `load_dicom_dose` raises `ValueError` when `DoseUnits` is present and not
   `GY` (e.g. `RELATIVE`) instead of returning relative dose as Gy, and warns
   when `PixelSpacing` is missing and 1.0 mm is assumed.
