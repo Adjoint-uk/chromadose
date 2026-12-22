@@ -615,6 +615,9 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
     print(f"  Pass rate: {result.pass_rate * 100:.1f}%")
     print(f"  Points evaluated: {result.points_evaluated}")
     print(f"  Points passed: {result.points_passed}")
+    if result.points_evaluated:
+        capped = result.max_gamma_found >= result.metadata["max_gamma"]
+        print(f"  Mean gamma: {result.mean_gamma:.2f}, maximum: {'>= ' if capped else ''}{result.max_gamma_found:.2f}")
 
     if args.output:
         np.save(args.output, result.gamma_map)
