@@ -181,3 +181,39 @@ def test_extractors_reject_non_2d_dose() -> None:
         extract_col_profile(dose, 0)
     with pytest.raises(ValueError, match="2-D"):
         extract_line_profile(dose, (0, 0), (0, 4))
+
+
+class TestCompareProfilesWithNaN:
+    def test_nan_points_are_left_out_of_the_summaries(self) -> None:
+        pos = np.arange(5.0)
+        ref = DoseProfile(position_mm=pos, dose=np.array([np.nan, 2.0, 4.0, 2.0, 1.0]))
+        evl = DoseProfile(position_mm=pos, dose=np.array([1.0, 2.0, 4.4, np.nan, 1.2]))
+        comp = compare_profiles(ref, evl)
+        # The points either side of the measured NaN keep their own dose.
+        np.testing.assert_allclose(comp.dose_diff, [np.nan, 0.0, 0.4, np.nan, 0.2])
+        assert comp.max_abs_diff_pct == pytest.approx(10.0)  # 0.4 of the maximum, 4 Gy
+        assert comp.mean_abs_diff_pct == pytest.approx((0 + 10 + 5) / 3)
+
+    def test_reference_maximum_counts_where_only_the_film_is_nan(self) -> None:
+        pos = np.arange(3.0)
+        ref = DoseProfile(position_mm=pos, dose=np.array([2.0, 4.0, 2.0]))
+        evl = DoseProfile(position_mm=pos, dose=np.array([2.2, np.nan, 2.2]))
+        assert compare_profiles(ref, evl).max_abs_diff_pct == pytest.approx(5.0)
+
+    @pytest.mark.parametrize("descending", [False, True])
+    def test_a_measured_nan_is_not_interpolated_across(self, descending: bool) -> None:
+        pos, dose = np.arange(5.0), np.array([1.0, 1.0, np.nan, 1.0, 1.0])
+        if descending:
+            pos = pos[::-1]
+        ref_pos = np.array([0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5])
+        ref = DoseProfile(position_mm=ref_pos, dose=np.ones(7))
+        comp = compare_profiles(ref, DoseProfile(position_mm=pos, dose=dose))
+        np.testing.assert_array_equal(comp.evaluated.dose, [1, 1, np.nan, np.nan, np.nan, 1, 1])
+
+    def test_no_usable_point_is_refused(self) -> None:
+        pos = np.arange(3.0)
+        good = DoseProfile(position_mm=pos, dose=np.ones(3))
+        empty = DoseProfile(position_mm=pos, dose=np.full(3, np.nan))
+        for ref, evl in ((good, empty), (empty, good)):
+            with pytest.raises(ValueError, match="no point has a dose in both"):
+                compare_profiles(ref, evl)
