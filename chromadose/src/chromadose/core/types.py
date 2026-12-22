@@ -192,7 +192,10 @@ class DoseMap:
 
     Attributes:
         dose: 2D dose array in Gy, shape (H, W).
-        uncertainty: Per-pixel uncertainty estimate in Gy, shape (H, W).
+        uncertainty: Per-pixel uncertainty estimate in Gy, shape (H, W). What it means depends on the
+            method: a standard uncertainty from pixel noise (weighted, smoothed, multigaussian), how far
+            the channels disagree (micke, mayer) or the spread of the ensemble (ann). It never includes
+            the error of the calibration, so it is not the total dose uncertainty.
         dose_r: Red channel dose, shape (H, W).
         dose_g: Green channel dose, shape (H, W).
         dose_b: Blue channel dose, shape (H, W).
