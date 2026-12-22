@@ -6,6 +6,7 @@ Usage:
     chromadose gamma --measured dose.npy --reference tps_dose.npy --criteria 3/3
     chromadose report --measured dose.npy --gamma gamma.npz -o report.pdf
     chromadose batch-qa *.tif --cal cal.json --ref tps.dcm --criteria 3/3
+    chromadose batch-qa *.tif --cal cal.json --ref tps.dcm --align-mm 10
     chromadose export-dicom --dose dose.npy --pixel-size 0.353 -o dose.dcm
     chromadose export-sr --measured dose.npy --reference tps.npy -o qa_sr.dcm
     chromadose plan-geometry --plan rtplan.dcm
@@ -29,6 +30,7 @@ from numpy.typing import NDArray
 from chromadose import __version__
 
 if TYPE_CHECKING:
+    from chromadose.analysis.registration import RegistrationResult
     from chromadose.core.types import BeamGeometry, CalibrationResult, FilmScan
     from chromadose.io.dicom import RTDose
 
@@ -38,6 +40,29 @@ _CLI_METHODS = ["micke", "mayer", "weighted", "smoothed"]
 # Methods with their own calibration file (its "type" field names the method);
 # only `solve` supports these.
 _CAL_FILE_METHODS = ["multigaussian", "ann"]
+
+
+_ALIGN_HELP = (
+    "Move the reference onto the film before gamma, by at most MAX mm each way and 5 degrees. "
+    "This hides a real setup error of that size: read the reported shift. Default: no alignment"
+)
+
+
+_LOCAL_HELP = (
+    "Local gamma: the dose criterion is a percentage of the reference dose at each point, "
+    "not of its maximum (default: global)"
+)
+
+
+def _positive_mm(value: str) -> float:
+    """argparse type: a finite length in mm greater than 0."""
+    try:
+        number = float(value)
+    except ValueError:
+        number = math.nan
+    if not (math.isfinite(number) and number > 0):
+        raise argparse.ArgumentTypeError(f"{value!r} is not a positive number of mm")
+    return number
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -81,13 +106,20 @@ def main(argv: list[str] | None = None) -> int:
     gamma_parser.add_argument("--reference", required=True, help="Reference dose (.npy)")
     gamma_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
     gamma_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    gamma_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     gamma_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
+    gamma_parser.add_argument("--align-mm", type=_positive_mm, default=None, metavar="MAX", help=_ALIGN_HELP)
+    gamma_parser.add_argument("--save-reference", metavar="FILE",
+                              help="Save the reference as compared (.npy), after --align-mm, for "
+                                   "report and export-sr")
     gamma_parser.add_argument("-o", "--output", help="Save gamma map (.npy)")
 
     # --- report ---
     report_parser = subparsers.add_parser("report", help="Generate PDF QA report")
     report_parser.add_argument("--measured", required=True, help="Measured dose (.npy)")
-    report_parser.add_argument("--reference", help="Reference dose (.npy)")
+    report_parser.add_argument("--reference", help="Reference dose (.npy); enables the gamma page")
+    report_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
+    report_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
     report_parser.add_argument("--cal", help="Calibration JSON for per-channel info")
     report_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
     report_parser.add_argument("--method", default="micke", help="Method name for the report")
@@ -108,14 +140,25 @@ def main(argv: list[str] | None = None) -> int:
     batch_parser.add_argument("--ref", help="Shared reference dose (.npy or DICOM RT Dose)")
     batch_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm) for gamma, e.g. '3/3'")
     batch_parser.add_argument("--threshold", type=float, default=10.0, help="Gamma dose threshold (%%)")
+    batch_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     batch_parser.add_argument("--pixel-size", type=float, default=None,
                               help="Film pixel size in mm (used for gamma and DICOM resampling). "
                                    "Default: derived from each film's TIFF resolution")
+    batch_parser.add_argument("--ref-plane", choices=["axial", "coronal", "sagittal"], default=None,
+                              help="Plane the film lay in, for a DICOM --ref holding a dose volume; "
+                                   "needs --ref-position-mm. A film across a beam from above is "
+                                   "coronal. Default: the axial slice with the highest dose")
+    batch_parser.add_argument("--ref-position-mm", type=float, default=None, metavar="MM",
+                              help="Patient coordinate of --ref-plane in mm: z for axial, "
+                                   "y for coronal, x for sagittal")
     batch_parser.add_argument("--film-origin-mm", nargs=2, type=float, default=None,
                               metavar=("X", "Y"),
                               help="Patient-coordinate (x, y) in mm of the centre of the first "
                                    "film pixel (row 0, col 0), for a DICOM --ref. Default: film "
                                    "and dose grids centred on each other")
+    batch_parser.add_argument("--align-mm", type=_positive_mm, default=None, metavar="MAX",
+                              help=_ALIGN_HELP + ". Adds the shift to summary.csv and saves each "
+                                                 "moved reference as FILM_reference.npy")
     batch_parser.add_argument("--outdir", default="batch_qa_out", help="Output directory")
     _add_lateral_args(batch_parser)
 
@@ -159,6 +202,7 @@ def main(argv: list[str] | None = None) -> int:
     sr_parser.add_argument("--reference", help="Reference dose (.npy); enables gamma section")
     sr_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
     sr_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    sr_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     sr_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
     sr_parser.add_argument("--method", default="", help="Dosimetry method name")
     sr_parser.add_argument("--film-type", default="", help="Film model, e.g. EBT3")
@@ -506,7 +550,7 @@ def _pixel_size(args: argparse.Namespace) -> float:
     return _FALLBACK_PIXEL_SIZE_MM
 
 
-_CRITERIA_COMMANDS = ("gamma", "batch-qa", "export-sr")
+_CRITERIA_COMMANDS = ("gamma", "report", "batch-qa", "export-sr")
 
 
 def _parse_criteria(parser: argparse.ArgumentParser, value: str) -> tuple[float, float]:
@@ -528,11 +572,28 @@ def _parse_criteria(parser: argparse.ArgumentParser, value: str) -> tuple[float,
     return numbers[0], numbers[1]
 
 
+def _align_reference(
+    reference: NDArray[np.floating], dose: NDArray[np.floating], pixel_size: float, max_mm: float, label: str
+) -> RegistrationResult:
+    """Move the reference onto the film, and warn when the answer sits at the search limit."""
+    from chromadose.analysis.registration import register_auto
+
+    max_deg = 5.0
+    reg = register_auto(dose, reference, pixel_size_mm=pixel_size, max_shift_mm=max_mm, max_angle_deg=max_deg)
+    if max(abs(reg.dx_mm), abs(reg.dy_mm)) > 0.99 * max_mm or abs(reg.angle_deg) > 0.99 * max_deg:
+        print(
+            f"Warning: {label}: the alignment stopped at its limit ({max_mm:g} mm, {max_deg:g} degrees), "
+            "so it is probably wrong. Check the film position or raise --align-mm.",
+            file=sys.stderr,
+        )
+    return reg
+
+
 def _cmd_gamma(args: argparse.Namespace) -> int:
     """Run the gamma command."""
     from chromadose.analysis.gamma import gamma_2d
 
-    if _output_dir_missing(args.output):
+    if _output_dir_missing(args.output) or _output_dir_missing(args.save_reference):
         return 1
     measured = _load_npy(args.measured)
     reference = _load_npy(args.reference)
@@ -541,18 +602,34 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
     if _bad_dose_pair(args.measured, measured, args.reference, reference):
         return 1
 
+    pixel_size = _pixel_size(args)
+    if args.align_mm is not None:
+        try:
+            reg = _align_reference(reference, measured, pixel_size, args.align_mm, args.measured)
+        except ValueError as exc:
+            print(f"Error: cannot align: {exc}", file=sys.stderr)
+            return 1
+        reference = reg.registered
+        print(f"Reference moved by x {reg.dx_mm:+.1f} mm, y {reg.dy_mm:+.1f} mm, {reg.angle_deg:+.2f} degrees")
+    if args.save_reference:
+        np.save(args.save_reference, reference)
+
     result = gamma_2d(
         reference, measured,
         dose_criteria=args.dose_crit,
         distance_criteria_mm=args.dta_crit,
-        pixel_size_mm=_pixel_size(args),
+        pixel_size_mm=pixel_size,
         dose_threshold_pct=args.threshold,
+        dose_criteria_is_global=not args.local,
     )
 
     print(f"Gamma Analysis: {result.criteria}")
     print(f"  Pass rate: {result.pass_rate * 100:.1f}%")
     print(f"  Points evaluated: {result.points_evaluated}")
     print(f"  Points passed: {result.points_passed}")
+    if result.points_evaluated:
+        capped = result.max_gamma_found >= result.metadata["max_gamma"]
+        print(f"  Mean gamma: {result.mean_gamma:.2f}, maximum: {'>= ' if capped else ''}{result.max_gamma_found:.2f}")
 
     if args.output:
         np.save(args.output, result.gamma_map)
@@ -594,7 +671,13 @@ def _cmd_report(args: argparse.Namespace) -> int:
     gamma_result = None
     if reference is not None:
         from chromadose.analysis.gamma import gamma_2d
-        gamma_result = gamma_2d(reference, measured, pixel_size_mm=_pixel_size(args))
+        gamma_result = gamma_2d(
+            reference, measured,
+            dose_criteria=args.dose_crit,
+            distance_criteria_mm=args.dta_crit,
+            pixel_size_mm=_pixel_size(args),
+            dose_threshold_pct=args.threshold,
+        )
 
     generate_report(
         args.output, dm,
@@ -622,6 +705,27 @@ def _load_reference_source(path: str) -> NDArray[np.floating] | RTDose:
     from chromadose.io.dicom import load_dicom_dose
 
     return load_dicom_dose(p)
+
+
+def _choose_reference_plane(rt_dose: RTDose, plane: str | None, position_mm: float | None) -> RTDose:
+    """Return the plane of a dose volume the films are compared with, and say which it is."""
+    from chromadose.io.dicom import extract_plane
+
+    if plane is not None and position_mm is not None:
+        chosen = extract_plane(rt_dose, plane, position_mm)
+        print(f"Reference: {plane} plane at {position_mm:g} mm")
+        return chosen
+    if rt_dose.n_slices > 1:
+        index, _ = rt_dose.max_dose_slice()
+        where = f"slice {index + 1} of {rt_dose.n_slices}"
+        if rt_dose.slice_positions_mm is not None:
+            where += f", at {rt_dose.slice_positions_mm[index]:g} mm"
+        print(
+            f"Warning: the reference is a dose volume; using the slice with the highest dose ({where}). "
+            "If the film lay in another plane, set --ref-plane and --ref-position-mm.",
+            file=sys.stderr,
+        )
+    return rt_dose
 
 
 def _reference_for_film(
@@ -659,6 +763,17 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
     if _missing_input(*_lateral_paths(args)):
         return 1
 
+    # Outputs are named after the film's file name, so two films with one name would overwrite each other.
+    stems = [Path(f).stem for f in args.films]
+    repeated = sorted({s for s in stems if stems.count(s) > 1})
+    if repeated:
+        print(
+            f"Error: more than one film is called {', '.join(repeated)}; their results would overwrite "
+            "each other. Rename them or run them separately.",
+            file=sys.stderr,
+        )
+        return 2
+
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
 
@@ -669,6 +784,10 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
         return 2
     solver = get_solver(args.method)()
 
+    if (args.ref_plane is None) != (args.ref_position_mm is None):
+        print("Error: --ref-plane and --ref-position-mm go together", file=sys.stderr)
+        return 2
+
     # Load the shared reference once — parsing a DICOM RT Dose (or even a .npy)
     # on every film would dominate the runtime of a large batch. A failure here
     # is fatal since the requested gamma analysis can't run for any film.
@@ -676,17 +795,24 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
     if args.ref:
         try:
             ref_source = _load_reference_source(args.ref)
+            if not isinstance(ref_source, np.ndarray):
+                ref_source = _choose_reference_plane(ref_source, args.ref_plane, args.ref_position_mm)
         except Exception as exc:  # noqa: BLE001
             print(f"Error loading reference '{args.ref}': {exc}", file=sys.stderr)
             return 1
         if args.film_origin_mm is not None and isinstance(ref_source, np.ndarray):
             print("Note: --film-origin-mm is ignored for a .npy reference.", file=sys.stderr)
+        if args.ref_plane is not None and isinstance(ref_source, np.ndarray):
+            print("Note: --ref-plane is ignored for a .npy reference.", file=sys.stderr)
 
     film_origin: tuple[float, float] | None = None
     if args.film_origin_mm is not None:
         film_origin = (float(args.film_origin_mm[0]), float(args.film_origin_mm[1]))
 
-    summary_lines = ["film,max_dose_Gy,mean_dose_Gy,gamma_pass_rate_pct"]
+    align = args.align_mm is not None and ref_source is not None
+    summary_lines = [
+        "film,max_dose_Gy,mean_dose_Gy,gamma_pass_rate_pct" + (",dx_mm,dy_mm,angle_deg" if align else "")
+    ]
     failures = 0
 
     for film_path in args.films:
@@ -709,31 +835,43 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
 
             pass_rate_str = ""
             pass_rate_pct = ""
+            shift_csv = ""
             if ref_source is not None:
                 reference = _reference_for_film(
                     ref_source, result.dose.shape, pixel_size, film_origin
                 )
+                shift_str = ""
+                if align:
+                    reg = _align_reference(reference, result.dose, pixel_size, args.align_mm, name)
+                    reference = reg.registered
+                    np.save(outdir / f"{name}_reference.npy", reference)
+                    shift_csv = f",{reg.dx_mm:.2f},{reg.dy_mm:.2f},{reg.angle_deg:.2f}"
+                    shift_str = (
+                        f"  (reference moved x {reg.dx_mm:+.1f} mm, y {reg.dy_mm:+.1f} mm, "
+                        f"{reg.angle_deg:+.2f} degrees)"
+                    )
                 gamma = gamma_2d(
                     reference, result.dose,
                     dose_criteria=dose_crit,
                     distance_criteria_mm=dta_crit,
                     pixel_size_mm=pixel_size,
                     dose_threshold_pct=args.threshold,
+                    dose_criteria_is_global=not args.local,
                 )
                 np.save(outdir / f"{name}_gamma.npy", gamma.gamma_map)
                 pass_rate_pct = f"{gamma.pass_rate * 100:.1f}"
-                pass_rate_str = f"  gamma {gamma.criteria}: {pass_rate_pct}% pass"
+                pass_rate_str = f"  gamma {gamma.criteria}: {pass_rate_pct}% pass{shift_str}"
 
             print(
                 f"[ OK ] {name}: max {np.max(result.dose):.3f} Gy, "
                 f"mean {np.mean(result.dose):.3f} Gy{pass_rate_str}"
             )
             summary_lines.append(
-                f"{name},{np.max(result.dose):.4f},{np.mean(result.dose):.4f},{pass_rate_pct}"
+                f"{name},{np.max(result.dose):.4f},{np.mean(result.dose):.4f},{pass_rate_pct}{shift_csv}"
             )
         except Exception as exc:  # noqa: BLE001 — report and continue the batch
             print(f"[FAIL] {film_path}: {exc}", file=sys.stderr)
-            summary_lines.append(f"{name},,,")
+            summary_lines.append(f"{name},,," + (",,," if align else ""))
             failures += 1
             continue
 
@@ -836,6 +974,7 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
             distance_criteria_mm=args.dta_crit,
             pixel_size_mm=_pixel_size(args),
             dose_threshold_pct=args.threshold,
+            dose_criteria_is_global=not args.local,
         )
 
     save_dicom_sr(

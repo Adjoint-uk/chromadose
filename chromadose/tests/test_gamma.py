@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from chromadose.analysis.gamma import gamma_2d
+from chromadose.cli import main
 
 
 class TestGamma2D:
@@ -228,3 +229,113 @@ class TestNaNReference:
         with pytest.raises(ValueError, match="only NaN"):
             gamma_2d(ref, np.full((10, 10), 2.0))
 
+
+
+def _shifted_ramp(pixel_size_mm: float, shift_mm: float) -> tuple[np.ndarray, np.ndarray]:
+    """Two linear dose ramps along x (1 Gy per 10 mm), the second moved by ``shift_mm``."""
+    x = np.arange(41) * pixel_size_mm
+    ref = np.tile(10.0 + 0.1 * x, (21, 1))
+    return ref, np.tile(10.0 + 0.1 * (x - shift_mm), (21, 1))
+
+
+class TestInterpolation:
+    """The evaluated dose is searched between pixels, not only at pixel centres."""
+
+    @pytest.mark.parametrize("pixel_size_mm", [0.35, 1.0, 2.5, 5.0])
+    def test_ramp_matches_analytic_gamma(self, pixel_size_mm: float) -> None:
+        # For a ramp of slope G moved by s, gamma = G s / sqrt(dD^2 + G^2 d^2): the
+        # distance from a point to a line. It does not depend on the pixel size.
+        ref, evl = _shifted_ramp(pixel_size_mm, shift_mm=2.0)
+        result = gamma_2d(
+            ref, evl, dose_criteria=1.0, distance_criteria_mm=2.0,
+            pixel_size_mm=pixel_size_mm, dose_criteria_is_global=True,
+        )
+        dose_tol = 0.01 * ref.max()
+        expected = 0.1 * 2.0 / np.hypot(dose_tol, 0.1 * 2.0)
+        inner = result.gamma_map[5:-5, 10:-10]
+        np.testing.assert_allclose(inner, expected, atol=0.01)
+
+    def test_sub_pixel_shift_passes_on_a_coarse_grid(self) -> None:
+        # A steep 1 mm error is inside 2 mm, but no 2.5 mm pixel centre is.
+        x = (np.arange(40) - 20) * 2.5
+        ref = np.tile(2.0 / (1 + np.exp(x / 3.0)), (20, 1))
+        evl = np.tile(2.0 / (1 + np.exp((x - 1.0) / 3.0)), (20, 1))
+        args = {"dose_criteria": 2.0, "distance_criteria_mm": 2.0, "pixel_size_mm": 2.5}
+        assert gamma_2d(ref, evl, **args).pass_rate == 1.0
+        assert gamma_2d(ref, evl, **args, interp_fraction=0).pass_rate < 0.9
+
+    @pytest.mark.parametrize("is_global", [True, False])
+    def test_never_above_the_pixel_centre_gamma(self, is_global: bool) -> None:
+        rng = np.random.default_rng(0)
+        ref = 1.0 + rng.random((25, 30))
+        evl = ref + rng.normal(0, 0.1, ref.shape)
+        args = {"pixel_size_mm": 1.5, "dose_criteria_is_global": is_global}
+        fine = gamma_2d(ref, evl, **args).gamma_map
+        centres = gamma_2d(ref, evl, **args, interp_fraction=0).gamma_map
+        assert np.all(fine <= centres + 1e-12)
+        assert np.any(fine < centres - 0.05)
+
+    def test_large_error_still_fails(self) -> None:
+        ref = np.full((20, 20), 2.0)
+        result = gamma_2d(ref, ref * 1.1, dose_criteria=3.0, pixel_size_mm=2.0)
+        assert result.pass_rate == 0.0
+        np.testing.assert_allclose(result.gamma_map, 2.0)
+
+    def test_nan_in_evaluated_does_not_spread(self) -> None:
+        rng = np.random.default_rng(0)
+        ref = 1.0 + rng.random((25, 25))
+        evl = ref + rng.normal(0, 0.05, ref.shape)
+        evl[12, 12] = np.nan
+        fine = gamma_2d(ref, evl, pixel_size_mm=1.0).gamma_map
+        centres = gamma_2d(ref, evl, pixel_size_mm=1.0, interp_fraction=0).gamma_map
+        np.testing.assert_array_equal(np.isnan(fine), np.isnan(centres))
+
+    @pytest.mark.parametrize("value", [-1, 2.5, True])
+    def test_invalid_interp_fraction(self, value: object) -> None:
+        with pytest.raises(ValueError, match="interp_fraction"):
+            gamma_2d(np.ones((3, 3)), np.ones((3, 3)), interp_fraction=value)  # type: ignore[arg-type]
+
+
+class TestGammaSummary:
+    """mean_gamma and max_gamma_found."""
+
+    def test_uniform_difference(self) -> None:
+        # 1.5 % everywhere against 3 %: gamma is 0.5 at every point.
+        ref = np.full((20, 20), 2.0)
+        result = gamma_2d(ref, ref * 1.015)
+        assert result.mean_gamma == pytest.approx(0.5)
+        assert result.max_gamma_found == pytest.approx(0.5)
+
+    def test_ignores_points_not_evaluated(self) -> None:
+        ref = np.full((20, 20), 2.0)
+        ref[:, :5] = np.nan
+        ref[:, 5:8] = 0.01  # below the threshold
+        result = gamma_2d(ref, np.full((20, 20), 2.03))
+        evaluated = result.gamma_map[:, 8:]
+        assert result.mean_gamma == pytest.approx(evaluated.mean())
+        assert result.max_gamma_found == evaluated.max()
+
+    def test_maximum_is_the_cap(self) -> None:
+        ref = np.full((20, 20), 2.0)
+        result = gamma_2d(ref, ref * 2, max_gamma=1.5)
+        assert result.max_gamma_found == result.metadata["max_gamma"] == 1.5
+
+    def test_nan_without_a_numpy_warning_when_nothing_was_evaluated(self) -> None:
+        with pytest.warns(UserWarning, match="evaluated no points"):
+            result = gamma_2d(np.zeros((5, 5)), np.zeros((5, 5)))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert np.isnan(result.mean_gamma)
+            assert np.isnan(result.max_gamma_found)
+
+    @pytest.mark.parametrize(
+        ("factor", "line"),
+        [(1.015, "Mean gamma: 0.50, maximum: 0.50\n"), (2.0, "Mean gamma: 2.00, maximum: >= 2.00\n")],
+    )
+    def test_cli_prints_both(self, tmp_path, capsys, factor: float, line: str) -> None:  # type: ignore[no-untyped-def]
+        ref = np.full((20, 20), 2.0)
+        np.save(tmp_path / "ref.npy", ref)
+        np.save(tmp_path / "meas.npy", ref * factor)
+        args = ["--measured", str(tmp_path / "meas.npy"), "--reference", str(tmp_path / "ref.npy")]
+        assert main(["gamma", *args, "--pixel-size", "1"]) == 0
+        assert line in capsys.readouterr().out

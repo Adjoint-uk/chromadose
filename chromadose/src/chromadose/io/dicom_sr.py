@@ -72,13 +72,15 @@ def _num_item(
 ) -> Dataset:
     """Build a NUM (numeric measurement) content item with UCUM units."""
     from pydicom.dataset import Dataset
+    from pydicom.valuerep import format_number_as_ds
 
     item = Dataset()
     item.RelationshipType = "CONTAINS"
     item.ValueType = "NUM"
     item.ConceptNameCodeSequence = [_code(concept_value, _SCHEME, concept_meaning)]
     measured = Dataset()
-    measured.NumericValue = float(value)
+    # A DICOM decimal string holds at most 16 characters.
+    measured.NumericValue = format_number_as_ds(float(value))
     measured.MeasurementUnitsCodeSequence = [_code(unit_value, "UCUM", unit_meaning)]
     item.MeasuredValueSequence = [measured]
     return item
@@ -252,6 +254,9 @@ def save_dicom_sr(
     ds.ContentTime = when.strftime("%H%M%S")
     ds.CompletionFlag = "COMPLETE"
     ds.VerificationFlag = "UNVERIFIED"
+    # Type 2: must be present, may be empty
+    ds.ReferencedPerformedProcedureStepSequence = []
+    ds.PerformedProcedureCodeSequence = []
 
     # Root content item (the document is itself a CONTAINER)
     ds.ValueType = "CONTAINER"

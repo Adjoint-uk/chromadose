@@ -50,12 +50,24 @@ class DoseProfile:
         return float(self.position_mm[-1] - self.position_mm[0])
 
     def interpolated(self, positions: NDArray[np.floating]) -> NDArray[np.floating]:
-        """Interpolate the profile at the given positions."""
+        """Interpolate the profile at the given positions.
+
+        A NaN dose is not interpolated across: positions between it and its
+        neighbours are NaN. A position on a sample gets that sample's dose.
+        """
         f = interp1d(
             self.position_mm, self.dose,
             kind="linear", fill_value="extrapolate",
         )
-        return f(positions)
+        result: NDArray[np.floating] = f(positions)
+        if np.isnan(self.dose).any():
+            # interp1d also gives NaN on a sample that follows a NaN one.
+            order = np.argsort(self.position_mm)
+            samples = np.asarray(self.position_mm)[order]
+            nearest = np.clip(np.searchsorted(samples, positions), 0, samples.size - 1)
+            on_sample = samples[nearest] == positions
+            result = np.where(on_sample, np.asarray(self.dose)[order][nearest], result)
+        return result
 
 
 def _check_dose_map(dose: NDArray[np.floating], pixel_size_mm: float) -> None:
@@ -200,10 +212,13 @@ class ProfileComparison:
     Attributes:
         reference: The reference profile.
         evaluated: The evaluated profile (interpolated to reference positions).
-        dose_diff: Dose difference (evaluated - reference) at each point.
+        dose_diff: Dose difference (evaluated - reference) at each point; NaN
+            where either dose is.
         dose_diff_pct: Dose difference as % of reference max dose.
-        mean_abs_diff_pct: Mean absolute dose difference in %.
-        max_abs_diff_pct: Maximum absolute dose difference in %.
+        mean_abs_diff_pct: Mean absolute dose difference in %, without NaN points.
+        max_abs_diff_pct: Maximum absolute dose difference in %, without NaN points.
+        dta_mm: Distance-to-agreement at each reference point: how far away the
+            evaluated profile has the reference dose. NaN where it never does.
     """
 
     reference: DoseProfile
@@ -212,6 +227,33 @@ class ProfileComparison:
     dose_diff_pct: NDArray[np.floating]
     mean_abs_diff_pct: float
     max_abs_diff_pct: float
+    dta_mm: NDArray[np.floating] | None = None
+
+
+def _distance_to_agreement(
+    reference: DoseProfile, evaluated: DoseProfile
+) -> NDArray[np.floating]:
+    """Distance in mm from each reference point to the nearest place where the
+    evaluated profile, linear between its samples, has the reference dose.
+
+    NaN where it never has that dose. Nothing is assumed beyond its first and
+    last samples, or between a NaN sample and its neighbours.
+    """
+    order = np.argsort(evaluated.position_mm, kind="stable")
+    x = np.asarray(evaluated.position_mm, dtype=float)[order]
+    d = np.asarray(evaluated.dose, dtype=float)[order]
+    x0, x1, d0, d1 = x[:-1], x[1:], d[:-1], d[1:]
+    lo, hi = np.minimum(d0, d1), np.maximum(d0, d1)  # NaN if either end is
+    flat = d0 == d1
+    rise = np.where(flat, 1.0, d1 - d0)
+
+    dta = np.full(np.shape(reference.dose), np.nan)
+    for i, (pos, dose) in enumerate(zip(reference.position_mm, reference.dose, strict=True)):
+        crosses = (lo <= dose) & (dose <= hi)
+        if crosses.any():
+            at = np.where(flat, np.clip(pos, x0, x1), x0 + (dose - d0) / rise * (x1 - x0))
+            dta[i] = np.min(np.abs(at[crosses] - pos))
+    return dta
 
 
 def compare_profiles(
@@ -221,12 +263,23 @@ def compare_profiles(
     """Compare two dose profiles by interpolating the evaluated profile
     onto the reference profile's positions.
 
+    NaN doses, for example outside the scanned film, are left out of the
+    summaries and of the reference maximum. They are not interpolated across.
+
+    The distance-to-agreement uses the evaluated profile as measured, not as
+    interpolated onto the reference positions. In a flat region it says little:
+    a small dose difference puts the nearest equal dose far away, or nowhere.
+
     Parameters:
         reference: Reference dose profile (e.g. TPS).
         evaluated: Evaluated dose profile (e.g. film measurement).
 
     Returns:
         ProfileComparison with difference metrics.
+
+    Raises:
+        ValueError: If the evaluated profile has fewer than 2 points, or no
+            point has a dose in both profiles.
     """
     if np.size(evaluated.position_mm) < 2:
         raise ValueError("the evaluated profile needs at least 2 points to interpolate")
@@ -252,7 +305,11 @@ def compare_profiles(
     eval_interp = evaluated.interpolated(reference.position_mm)
 
     dose_diff = eval_interp - reference.dose
-    ref_max = reference.max_dose if reference.max_dose > 0 else 1.0
+    if np.isnan(dose_diff).all():
+        raise ValueError("no point has a dose in both profiles: at each one, one of them is NaN")
+    ref_max = float(np.nanmax(reference.dose))
+    if ref_max <= 0:
+        ref_max = 1.0
     dose_diff_pct = dose_diff / ref_max * 100.0
 
     return ProfileComparison(
@@ -264,6 +321,7 @@ def compare_profiles(
         ),
         dose_diff=dose_diff,
         dose_diff_pct=dose_diff_pct,
-        mean_abs_diff_pct=float(np.mean(np.abs(dose_diff_pct))),
-        max_abs_diff_pct=float(np.max(np.abs(dose_diff_pct))),
+        mean_abs_diff_pct=float(np.nanmean(np.abs(dose_diff_pct))),
+        max_abs_diff_pct=float(np.nanmax(np.abs(dose_diff_pct))),
+        dta_mm=_distance_to_agreement(reference, evaluated),
     )

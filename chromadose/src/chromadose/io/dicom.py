@@ -32,6 +32,10 @@ _PLAN_REF_SUMMATION_TYPES = frozenset(
 )
 
 
+# ImageOrientationPatient of an axial plane with columns along +x and rows along +y.
+_AXIAL = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0)
+
+
 @dataclass(frozen=True)
 class RTDose:
     """A dose distribution loaded from a DICOM RT Dose file.
@@ -43,6 +47,11 @@ class RTDose:
         origin_mm: (x, y, z) origin of the dose grid in mm (DICOM patient coords).
         patient_name: Patient name from DICOM header.
         plan_label: RT Plan label, if available.
+        orientation: Direction cosines of the rows and columns (DICOM
+            ImageOrientationPatient). The default is axial, columns along +x
+            and rows along +y.
+        slice_positions_mm: Position of each slice along the slice normal, in
+            mm (for axial slices, the patient z), or None if unknown.
     """
 
     dose: NDArray[np.floating]
@@ -50,6 +59,8 @@ class RTDose:
     origin_mm: tuple[float, float, float]
     patient_name: str = ""
     plan_label: str = ""
+    orientation: tuple[float, ...] = _AXIAL
+    slice_positions_mm: tuple[float, ...] | None = None
 
     @property
     def shape(self) -> tuple[int, ...]:
@@ -141,6 +152,10 @@ def load_dicom_dose(path: str | Path) -> RTDose:
     else:
         origin = (0.0, 0.0, 0.0)
 
+    orientation: tuple[float, ...] = _AXIAL
+    if _dicom_value(ds, "ImageOrientationPatient") is not None:
+        orientation = tuple(float(x) for x in ds.ImageOrientationPatient)
+
     # Patient info
     patient_name = str(getattr(ds, "PatientName", ""))
     plan_label = str(getattr(ds, "RTPlanLabel", ""))
@@ -151,7 +166,121 @@ def load_dicom_dose(path: str | Path) -> RTDose:
         origin_mm=origin,  # type: ignore[arg-type]
         patient_name=patient_name,
         plan_label=plan_label,
+        orientation=orientation,
+        slice_positions_mm=_slice_positions(ds, dose_gy.shape[0], origin, orientation),
     )
+
+
+def _slice_positions(
+    ds: Any, n_slices: int, origin: tuple[float, ...], orientation: tuple[float, ...]
+) -> tuple[float, ...] | None:
+    """Position of each dose slice along the slice normal, or None if the file doesn't say.
+
+    GridFrameOffsetVector (PS3.3 C.8.8.3.2) starts with 0 and holds offsets from
+    ImagePositionPatient, or, for axial slices only, holds the patient z itself.
+    """
+    first = float(np.dot(origin, np.cross(orientation[:3], orientation[3:])))
+    if n_slices == 1:
+        return (first,)
+    offsets = _dicom_value(ds, "GridFrameOffsetVector")
+    if offsets is None or len(offsets) != n_slices:
+        return None
+    values = np.array([float(v) for v in offsets])
+    if values[0] == 0:
+        values = values + first
+    return tuple(values.tolist())
+
+
+def extract_plane(rt_dose: RTDose, plane: str, position_mm: float) -> RTDose:
+    """Take one plane out of an axial dose volume, for a film that lay in that plane.
+
+    A film across a beam from above (gantry 0) lies in a coronal plane, not in one
+    of the axial slices of the dose file. The dose is interpolated linearly between
+    the two nearest planes of the dose grid.
+
+    The returned image is laid out as DICOM viewers show it:
+
+    - ``"axial"`` (``position_mm`` is patient z): columns along +x, rows along +y;
+    - ``"coronal"`` (patient y): columns along +x, rows along -z, head at the top;
+    - ``"sagittal"`` (patient x): columns along +y, rows along -z, head at the top.
+
+    A film may have been scanned turned or mirrored relative to this. Check it before
+    comparing doses.
+
+    Parameters:
+        rt_dose: A dose volume with axial slices.
+        plane: ``"axial"``, ``"coronal"`` or ``"sagittal"``.
+        position_mm: Patient coordinate of the plane, in mm.
+
+    Returns:
+        RTDose with that one plane as its only slice.
+
+    Raises:
+        ValueError: If the plane is unknown or outside the dose grid, or the dose is
+            not a volume of evenly spaced axial slices with known positions.
+    """
+    axes = {"axial": 0, "coronal": 1, "sagittal": 2}
+    if plane not in axes:
+        raise ValueError(f"plane must be 'axial', 'coronal' or 'sagittal', got {plane!r}")
+    if rt_dose.n_slices < 2:
+        raise ValueError("the dose has a single slice; a plane can only be taken from a volume")
+    direction = np.asarray(rt_dose.orientation, dtype=float)
+    if not np.allclose(np.abs(direction), _AXIAL, atol=1e-3):
+        raise ValueError(
+            f"the dose slices are not axial (ImageOrientationPatient {list(rt_dose.orientation)})"
+        )
+    if rt_dose.slice_positions_mm is None:
+        raise ValueError("the positions of the dose slices are not known (GridFrameOffsetVector)")
+
+    row_sp, col_sp = rt_dose.pixel_spacing_mm
+    _, n_rows, n_cols = rt_dose.dose.shape
+    z = np.asarray(rt_dose.slice_positions_mm, dtype=float)
+    y = rt_dose.origin_mm[1] + np.arange(n_rows) * row_sp * np.sign(direction[4])
+    x = rt_dose.origin_mm[0] + np.arange(n_cols) * col_sp * np.sign(direction[0])
+    volume = rt_dose.dose[np.ix_(np.argsort(z), np.argsort(y), np.argsort(x))]
+    x, y, z = np.sort(x), np.sort(y), np.sort(z)
+    z_steps = np.diff(z)
+    if not np.allclose(z_steps, z_steps[0], atol=0.01) or z_steps[0] <= 0:
+        raise ValueError("the dose slices are not evenly spaced")
+
+    axis = axes[plane]
+    along = (z, y, x)[axis]
+    if not along[0] - 1e-6 <= position_mm <= along[-1] + 1e-6:
+        raise ValueError(
+            f"{plane} plane at {position_mm:g} mm is outside the dose grid "
+            f"({along[0]:g} to {along[-1]:g} mm)"
+        )
+    at = float(np.interp(position_mm, along, np.arange(along.size)))
+    low = min(int(at), along.size - 2)
+    before, after = np.take(volume, low, axis=axis), np.take(volume, low + 1, axis=axis)
+    image = before + (at - low) * (after - before)
+
+    z_step = float(z_steps[0])
+    if plane == "axial":
+        spacing, origin, orientation = (row_sp, col_sp), (x[0], y[0], position_mm), _AXIAL
+    elif plane == "coronal":
+        image = image[::-1]
+        spacing, origin = (z_step, col_sp), (x[0], position_mm, z[-1])
+        orientation = (1.0, 0.0, 0.0, 0.0, 0.0, -1.0)
+    else:
+        image = image[::-1]
+        spacing, origin = (z_step, row_sp), (position_mm, y[0], z[-1])
+        orientation = (0.0, 1.0, 0.0, 0.0, 0.0, -1.0)
+    return RTDose(
+        dose=image[np.newaxis],
+        pixel_spacing_mm=spacing,
+        origin_mm=(float(origin[0]), float(origin[1]), float(origin[2])),
+        patient_name=rt_dose.patient_name,
+        plan_label=rt_dose.plan_label,
+        orientation=orientation,
+    )
+
+
+def _ds(value: float) -> str:
+    """Format a number as a DICOM decimal string (DS), which may be at most 16 characters."""
+    from pydicom.valuerep import format_number_as_ds
+
+    return format_number_as_ds(float(value))
 
 
 def save_dicom_dose(
@@ -170,7 +299,7 @@ def save_dicom_dose(
 ) -> None:
     """Write a dose distribution to a DICOM RT Dose file.
 
-    Produces a minimal but valid RT Dose object (physical dose, units Gy) that
+    Produces a minimal RT Dose object (physical dose, units Gy) that
     round-trips through :func:`load_dicom_dose`. Dose is stored as unsigned
     32-bit integers with a ``DoseGridScaling`` factor, matching how treatment
     planning systems export RT Dose.
@@ -201,7 +330,7 @@ def save_dicom_dose(
 
     Raises:
         ImportError: If pydicom is not installed.
-        ValueError: If the dose array is not 2D or 3D.
+        ValueError: If the dose array is not 2D or 3D, or contains NaN or infinite values.
     """
     try:
         import pydicom
@@ -219,6 +348,9 @@ def save_dicom_dose(
     elif dose_arr.ndim != 3:
         raise ValueError(f"dose must be 2D or 3D, got shape {dose.shape}")
 
+    if not np.all(np.isfinite(dose_arr)):
+        raise ValueError("dose contains NaN or infinite values, which RT Dose cannot store")
+
     n_slices, rows, cols = dose_arr.shape
 
     # Clip non-physical negative dose to zero: film measurements can dip
@@ -231,8 +363,10 @@ def save_dicom_dose(
     # Little Endian transfer syntax the file is written with.
     max_dose = float(dose_arr.max())
     uint32_max = np.iinfo(np.uint32).max
-    dose_grid_scaling = max_dose / uint32_max if max_dose > 0 else 1.0
-    pixel_data = np.round(dose_arr / dose_grid_scaling).astype("<u4")
+    # Divide by the scaling as it is written (rounded to fit a DS), so that reading back is exact
+    # to one step. The rounding can push the maximum just past uint32, hence the upper clip.
+    dose_grid_scaling = _ds(max_dose / uint32_max if max_dose > 0 else 1.0)
+    pixel_data = np.clip(np.round(dose_arr / float(dose_grid_scaling)), 0, uint32_max).astype("<u4")
 
     sop_class_uid = UID(_RT_DOSE_SOP_CLASS_UID)
     sop_instance_uid = generate_uid()
@@ -269,6 +403,7 @@ def save_dicom_dose(
     ds.SeriesInstanceUID = generate_uid()
     ds.Modality = "RTDOSE"
     ds.SeriesNumber = 1
+    ds.OperatorsName = ""  # Type 2 in the RT Series module
 
     # Frame of Reference module
     ds.FrameOfReferenceUID = generate_uid()
@@ -286,17 +421,17 @@ def save_dicom_dose(
 
     # IEC 61217 beam geometry (supplementary annotation)
     if geometry is not None:
-        ds.GantryAngle = geometry.gantry_angle
-        ds.BeamLimitingDeviceAngle = geometry.collimator_angle
-        ds.PatientSupportAngle = geometry.couch_angle
+        ds.GantryAngle = _ds(geometry.gantry_angle)
+        ds.BeamLimitingDeviceAngle = _ds(geometry.collimator_angle)
+        ds.PatientSupportAngle = _ds(geometry.couch_angle)
         if geometry.beam_name:
             ds.BeamName = geometry.beam_name
 
     # Image geometry
-    ds.ImagePositionPatient = [float(x) for x in origin_mm]
+    ds.ImagePositionPatient = [_ds(x) for x in origin_mm]
     ds.ImageOrientationPatient = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0]
-    ds.PixelSpacing = [float(pixel_spacing_mm[0]), float(pixel_spacing_mm[1])]
-    ds.SliceThickness = float(slice_spacing_mm)
+    ds.PixelSpacing = [_ds(pixel_spacing_mm[0]), _ds(pixel_spacing_mm[1])]
+    ds.SliceThickness = _ds(slice_spacing_mm)
 
     # Image Pixel module
     ds.SamplesPerPixel = 1
@@ -329,7 +464,7 @@ def save_dicom_dose(
     if n_slices > 1:
         ds.NumberOfFrames = n_slices
         ds.FrameIncrementPointer = pydicom.tag.Tag(0x3004, 0x000C)  # GridFrameOffsetVector
-        ds.GridFrameOffsetVector = [float(i * slice_spacing_mm) for i in range(n_slices)]
+        ds.GridFrameOffsetVector = [_ds(i * slice_spacing_mm) for i in range(n_slices)]
 
     ds.PixelData = pixel_data.tobytes()
 
@@ -483,9 +618,9 @@ def resample_to_film(
     mm of the centre of the first voxel transmitted (row 0, column 0).
     PixelSpacing is (row spacing, column spacing), i.e. the distance between
     adjacent rows (along y) and between adjacent columns (along x).
-    ``save_dicom_dose`` writes ImageOrientationPatient = [1, 0, 0, 0, 1, 0],
-    and this function assumes the same axial orientation: columns run along
-    +x and rows along +y. Rotations and other orientations are not handled.
+    ``film_origin_mm`` needs an axial dose with columns along +x and rows along
+    +y (ImageOrientationPatient = [1, 0, 0, 0, 1, 0]). Without it, the dose
+    image is used as it is stored, whatever its orientation.
 
     Parameters:
         rt_dose: The RT Dose object.
@@ -522,6 +657,11 @@ def resample_to_film(
         if len(film_origin_mm) != 2 or not all(np.isfinite(film_origin_mm)):
             raise ValueError(
                 f"film_origin_mm must be two finite numbers (x, y), got {film_origin_mm}"
+            )
+        if not np.allclose(rt_dose.orientation, _AXIAL, atol=1e-3):
+            raise ValueError(
+                "film_origin_mm needs an axial dose with columns along +x and rows along +y; "
+                f"this one has ImageOrientationPatient {list(rt_dose.orientation)}"
             )
 
     if film_origin_mm is None and any(rt_dose.origin_mm[:2]):
