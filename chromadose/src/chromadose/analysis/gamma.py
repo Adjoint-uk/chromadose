@@ -16,9 +16,12 @@ Where:
     r_r, r_e = spatial positions in reference/evaluated distributions
     D_r, D_e = dose values at those positions
 
-This implementation uses the efficient geometric search approach: for each
-reference point, search only within a spatial radius of ΔdM (since points
-farther away can never have Γ < 1 from the distance term alone).
+The evaluated dose is known only at pixel centres, but the definition searches
+every position. Comparing pixel centres alone fails points that agree, and does
+so more the coarser the pixels are relative to ΔdM. After a search over the pixel
+centres, the evaluated dose is therefore interpolated linearly between them, in
+steps of at most ΔdM / ``interp_fraction``. Offsets are searched outwards, and a
+point is finished once the distance term alone exceeds the gamma it already has.
 """
 
 from __future__ import annotations
@@ -61,6 +64,7 @@ def gamma_2d(
     dose_threshold_pct: float = 10.0,
     dose_criteria_is_global: bool = True,
     max_gamma: float = 2.0,
+    interp_fraction: int = 10,
 ) -> GammaResult:
     """Compute 2D gamma index between two dose distributions.
 
@@ -79,6 +83,11 @@ def gamma_2d(
         dose_criteria_is_global: If True, dose criterion is % of global max.
             If False, uses local (per-point) dose for the % calculation.
         max_gamma: Cap gamma values at this maximum (speeds computation).
+        interp_fraction: The evaluated dose is interpolated linearly between
+            pixels in steps of at most distance_criteria_mm / interp_fraction.
+            0 compares pixel centres only, as chromadose did before; that
+            understates the pass rate unless the pixels are much smaller than
+            distance_criteria_mm.
 
     Returns:
         GammaResult with gamma map and pass rate.
@@ -94,6 +103,12 @@ def gamma_2d(
     ):
         if not np.isfinite(value) or value <= 0:
             raise ValueError(f"{name} must be finite and positive")
+    if (
+        isinstance(interp_fraction, bool)
+        or not isinstance(interp_fraction, (int, np.integer))
+        or interp_fraction < 0
+    ):
+        raise ValueError("interp_fraction must be an integer >= 0")
     if not 0 <= dose_threshold_pct <= 100:
         raise ValueError("dose_threshold_pct must be between 0 and 100")
     for name, grid in (("reference", reference), ("evaluated", evaluated)):
@@ -125,7 +140,7 @@ def gamma_2d(
         )
         return _empty_result(
             (H, W), dose_criteria, distance_criteria_mm, pixel_size_mm,
-            dose_threshold_pct, dose_criteria_is_global,
+            dose_threshold_pct, dose_criteria_is_global, int(interp_fraction),
         )
 
     # Dose criterion in Gy
@@ -204,6 +219,17 @@ def gamma_2d(
     # Apply threshold mask
     gamma_map = np.where(mask, gamma_map, np.nan)
 
+    if interp_fraction:
+        dose_scale = (
+            np.full((H, W), dd_gy)
+            if dd_gy is not None
+            else np.maximum(dose_criteria / 100.0 * np.abs(reference), 1e-10)
+        )
+        _refine_between_pixels(
+            gamma_map, reference, evaluated, dose_scale,
+            distance_criteria_mm, pixel_size_mm, max_gamma, int(interp_fraction),
+        )
+
     # Cap at max_gamma
     gamma_map = np.where(np.isnan(gamma_map), np.nan, np.minimum(gamma_map, max_gamma))
 
@@ -232,8 +258,78 @@ def gamma_2d(
             "dose_criteria_pct": dose_criteria,
             "distance_criteria_mm": distance_criteria_mm,
             "pixel_size_mm": pixel_size_mm,
+            "interp_fraction": int(interp_fraction),
         },
     )
+
+
+def _refine_between_pixels(
+    gamma_map: NDArray[np.floating],
+    reference: NDArray[np.floating],
+    evaluated: NDArray[np.floating],
+    dose_scale: NDArray[np.floating],
+    distance_criteria_mm: float,
+    pixel_size_mm: float,
+    max_gamma: float,
+    interp_fraction: int,
+) -> None:
+    """Lower ``gamma_map`` in place where the dose interpolated between pixels fits better.
+
+    NaN entries of ``gamma_map`` are left alone. Positions outside the evaluated
+    grid are not searched.
+    """
+    H, W = reference.shape
+    # Whole number of steps per pixel, so that pixel centres are among the positions.
+    per_pixel = int(np.ceil(pixel_size_mm * interp_fraction / distance_criteria_mm))
+    step_mm = pixel_size_mm / per_pixel
+    reach = int(np.floor(max_gamma * distance_criteria_mm / step_mm))
+    oy, ox = np.mgrid[-reach : reach + 1, -reach : reach + 1].reshape(2, -1)
+    r_sq = (oy**2 + ox**2) * (step_mm / distance_criteria_mm) ** 2
+    # Whole-pixel offsets this close were covered by the search over pixel centres.
+    whole = (oy % per_pixel == 0) & (ox % per_pixel == 0)
+    # Beyond the distance criterion a point fails whatever the dose, and only how far it
+    # fails is refined: every second step will do, at a quarter of the cost.
+    coarse = (oy % 2 == 0) & (ox % 2 == 0)
+    keep = np.where(r_sq <= 1.0, ~whole, coarse & (r_sq <= max_gamma**2))
+    order = np.argsort(r_sq[keep], kind="stable")
+    oy, ox, r_sq = oy[keep][order], ox[keep][order], r_sq[keep][order]
+
+    y, x = np.nonzero(~np.isnan(gamma_map))
+    best = gamma_map[y, x] ** 2
+    ref = reference[y, x]
+    scale = dose_scale[y, x]
+    eval_flat = evaluated.ravel()
+
+    for dy, dx, dist_sq in zip(oy, ox, r_sq, strict=True):
+        # Farther offsets cannot improve a point whose gamma is below the distance term.
+        active = best > dist_sq
+        n_active = np.count_nonzero(active)
+        if n_active == 0:
+            break
+        if n_active < 0.8 * active.size:
+            gamma_map[y, x] = np.sqrt(best)
+            y, x, best, ref, scale = (a[active] for a in (y, x, best, ref, scale))
+
+        py, sub_y = divmod(int(dy), per_pixel)
+        px, sub_x = divmod(int(dx), per_pixel)
+        ey, ex = y + py, x + px
+        inside = (ey >= 0) & (ey + (sub_y > 0) < H) & (ex >= 0) & (ex + (sub_x > 0) < W)
+        corner = np.where(inside, ey * W + ex, 0)
+        fy, fx = sub_y / per_pixel, sub_x / per_pixel
+        dose = np.zeros(corner.size)
+        for step, weight in (
+            (0, (1 - fy) * (1 - fx)),
+            (1, (1 - fy) * fx),
+            (W, fy * (1 - fx)),
+            (W + 1, fy * fx),
+        ):
+            if weight > 0:
+                dose += weight * eval_flat.take(corner + step, mode="clip")
+        gamma_sq = dist_sq + ((ref - dose) / scale) ** 2
+        # fmin: a NaN dose is no match, rather than one that spreads.
+        best = np.where(inside, np.fmin(best, gamma_sq), best)
+
+    gamma_map[y, x] = np.sqrt(best)
 
 
 def _criteria_label(dose_criteria: float, distance_criteria_mm: float, is_global: bool) -> str:
@@ -248,6 +344,7 @@ def _empty_result(
     pixel_size_mm: float,
     dose_threshold_pct: float,
     is_global: bool,
+    interp_fraction: int,
 ) -> GammaResult:
     """Result for an analysis with no evaluable points: all-NaN map, 0 of 0 passed."""
     return GammaResult(
@@ -261,5 +358,6 @@ def _empty_result(
             "dose_criteria_pct": dose_criteria,
             "distance_criteria_mm": distance_criteria_mm,
             "pixel_size_mm": pixel_size_mm,
+            "interp_fraction": int(interp_fraction),
         },
     )

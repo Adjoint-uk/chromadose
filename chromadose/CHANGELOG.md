@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `gamma_2d` interpolates the evaluated dose between pixels, in steps of at most a tenth of the distance criterion (`interp_fraction=10`), as PyMedPhys does and as the definition of gamma requires. Before, it compared pixel centres only, which failed points that agree. **Pass rates rise**, most on coarse grids: for a synthetic field moved 1.3 mm, 2%/2mm gives 99.8 % instead of 39 % on a 2 mm grid (PyMedPhys 99.7 %) and 100 % instead of 94 % on a 1 mm grid. This applies to the command line, `batch-qa`, the reports and the web app. `interp_fraction=0` gives the earlier results.
 - `ANNCalibration.fit` computes its gradient by backpropagation instead of one forward pass per weight, about 20 times faster in a small benchmark (8 hidden neurons, 500 iterations: 2.6 s to 0.1 s). Fitted weights differ slightly from earlier versions because the old gradient was approximate; the file format is unchanged (#120).
 - `gamma_2d` ignores NaN voxels in the reference dose: they are not evaluated, are left out of the maximum used for the dose criterion and threshold, and are not in the pass-rate denominator. A reference that is entirely NaN raises `ValueError`. Before, a single NaN made the maximum NaN and nothing was evaluated (#112).
 
