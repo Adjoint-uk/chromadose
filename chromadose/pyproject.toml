@@ -62,6 +62,11 @@ Changelog = "https://github.com/Adjoint-uk/chromadose/blob/main/CHANGELOG.md"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# PEP 561: ship the marker so an installed wheel gives downstream users the
+# type information the package is already checked against (mypy strict).
+[tool.setuptools.package-data]
+chromadose = ["py.typed"]
+
 [tool.ruff]
 target-version = "py311"
 line-length = 120
