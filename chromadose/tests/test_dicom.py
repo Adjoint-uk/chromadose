@@ -219,23 +219,72 @@ class TestSaveDicomDose:
         with pytest.raises(ValueError, match="2D or 3D"):
             save_dicom_dose(np.zeros(5), tmp_path / "bad.dcm")
 
-    def test_geometry_recorded(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
-        """Beam geometry is written as standard DICOM angle attributes."""
+    def test_beam_is_referenced_not_copied(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """RT Dose has no beam attributes: a BEAM dose names the beam of its plan (PS3.3 C.8.8.3)."""
+        import warnings
+
         import pydicom
 
         from chromadose.core.types import BeamGeometry
 
         out = tmp_path / "dose.dcm"
-        save_dicom_dose(
-            np.ones((8, 8)) * 2.0, out,
-            geometry=BeamGeometry(gantry_angle=90.0, collimator_angle=45.0,
-                                  couch_angle=15.0, beam_name="LLAT"),
-        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            save_dicom_dose(
+                np.ones((8, 8)) * 2.0, out,
+                plan_label="VMAT",
+                dose_summation_type="BEAM",
+                referenced_plan_sop_instance_uid="1.2.3",
+                geometry=BeamGeometry(gantry_angle=90.0, collimator_angle=45.0, couch_angle=15.0,
+                                      beam_name="LLAT", beam_number=2, fraction_group_number=3),
+            )
         ds = pydicom.dcmread(str(out))
-        assert float(ds.GantryAngle) == 90.0
-        assert float(ds.BeamLimitingDeviceAngle) == 45.0
-        assert float(ds.PatientSupportAngle) == 15.0
-        assert str(ds.BeamName) == "LLAT"
+        for keyword in ("GantryAngle", "BeamLimitingDeviceAngle", "PatientSupportAngle", "BeamName", "RTPlanLabel"):
+            assert keyword not in ds
+        assert ds.DoseSummationType == "BEAM"
+        group = ds.ReferencedRTPlanSequence[0].ReferencedFractionGroupSequence[0]
+        assert group.ReferencedFractionGroupNumber == 3
+        assert [b.ReferencedBeamNumber for b in group.ReferencedBeamSequence] == [2]
+
+    def test_beam_with_a_plan_dose_warns(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        from chromadose.core.types import BeamGeometry
+
+        out = tmp_path / "dose.dcm"
+        with pytest.warns(UserWarning, match="beam is not recorded"):
+            save_dicom_dose(
+                np.ones((4, 4)), out, referenced_plan_sop_instance_uid="1.2.3",
+                geometry=BeamGeometry(beam_number=1, fraction_group_number=1),
+            )
+        assert "ReferencedFractionGroupSequence" not in pydicom.dcmread(str(out)).ReferencedRTPlanSequence[0]
+
+    def test_beam_dose_without_its_numbers_warns(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        with pytest.warns(UserWarning, match="fraction group"):
+            save_dicom_dose(
+                np.ones((4, 4)), tmp_path / "dose.dcm", dose_summation_type="BEAM",
+                referenced_plan_sop_instance_uid="1.2.3",
+            )
+
+    def test_plan_label_in_dose_comment(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        out = tmp_path / "dose.dcm"
+        save_dicom_dose(np.ones((4, 4)), out, plan_label="Head & Neck", referenced_plan_sop_instance_uid="1.2.3")
+        ds = pydicom.dcmread(str(out))
+        assert ds.DoseComment == "RT Plan: Head & Neck"
+        assert load_dicom_dose(out).plan_label == "Head & Neck"
+
+        # Another system's comment is not a label; a label from chromadose 0.11.0 is.
+        ds.DoseComment = "checked"
+        ds.save_as(str(out))
+        assert load_dicom_dose(out).plan_label == ""
+        ds.RTPlanLabel = "VMAT"
+        ds.save_as(str(out))
+        assert load_dicom_dose(out).plan_label == "VMAT"
+
+        save_dicom_dose(np.ones((4, 4)), out, plan_label="x" * 80, referenced_plan_sop_instance_uid="1.2.3")
+        assert len(pydicom.dcmread(str(out)).DoseComment) == 64
 
 
 @requires_pydicom
@@ -397,8 +446,6 @@ class TestDicomDoseConformance:
         """No decimal string (DS) may exceed 16 characters, and rounding them must not cost dose."""
         import pydicom
 
-        from chromadose.core.types import BeamGeometry
-
         dose = np.random.default_rng(0).random((3, 8, 9)) * max_dose
         dose[0, 0, 0] = max_dose
         out = tmp_path / "ds.dcm"
@@ -409,7 +456,6 @@ class TestDicomDoseConformance:
             origin_mm=(-100 / 3, 1 / 3, -1e-7 / 3),
             slice_spacing_mm=1 / 3,
             referenced_plan_sop_instance_uid="1.2.3",
-            geometry=BeamGeometry(gantry_angle=100 / 3, collimator_angle=1 / 3, couch_angle=2 / 3),
         )
 
         lengths = _decimal_string_lengths(pydicom.dcmread(str(out)))

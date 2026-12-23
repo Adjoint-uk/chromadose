@@ -193,7 +193,10 @@ def main(argv: list[str] | None = None) -> int:
     export_parser.add_argument("--patient", default="", help="Patient name")
     export_parser.add_argument("--patient-id", default="", help="Patient ID")
     export_parser.add_argument("--plan", default="", help="RT Plan label")
-    export_parser.add_argument("--rtplan", help="DICOM RT Plan to read IEC 61217 beam geometry from")
+    export_parser.add_argument("--rtplan", help="DICOM RT Plan that gave the dose, referenced in the file")
+    export_parser.add_argument(
+        "--beam", help="Number or name of the one beam of --rtplan that gave the dose (default: the whole plan)"
+    )
     export_parser.add_argument("-o", "--output", default="dose.dcm", help="Output DICOM file")
 
     # --- export-sr ---
@@ -214,6 +217,7 @@ def main(argv: list[str] | None = None) -> int:
     sr_parser.add_argument("--study-uid", default="", help="Study Instance UID to group with an existing study")
     sr_parser.add_argument("--series-uid", default="", help="Series Instance UID for the SR series")
     sr_parser.add_argument("--rtplan", help="DICOM RT Plan to read IEC 61217 beam geometry from")
+    sr_parser.add_argument("--beam", help="Number or name of the beam of --rtplan (default: the first)")
     sr_parser.add_argument("-o", "--output", default="qa_sr.dcm", help="Output DICOM SR file")
     # --- plan-geometry ---
     geom_parser = subparsers.add_parser(
@@ -887,12 +891,15 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
-def _geometry_from_rtplan(path: str | None) -> BeamGeometry | None:
-    """Load the first treatment beam's IEC 61217 geometry from an RT Plan."""
+def _geometry_from_rtplan(path: str | None, beam: str | None = None) -> BeamGeometry | None:
+    """Load a treatment beam's IEC 61217 geometry from an RT Plan, by default the first beam's."""
     if not path:
+        if beam is not None:
+            print("Error: --beam needs --rtplan", file=sys.stderr)
+            sys.exit(1)
         return None
 
-    from chromadose.io.dicom import load_beam_geometry
+    from chromadose.io.dicom import load_beam_geometry, select_beam
 
     try:
         beams = load_beam_geometry(path)
@@ -900,6 +907,12 @@ def _geometry_from_rtplan(path: str | None) -> BeamGeometry | None:
         print(f"Error loading RT Plan '{path}': {exc}", file=sys.stderr)
         sys.exit(1)
 
+    if beam is not None:
+        try:
+            return select_beam(beams, beam)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
     if not beams:
         print(f"Warning: no treatment beams in {path}; geometry not recorded", file=sys.stderr)
         return None
@@ -929,7 +942,14 @@ def _cmd_export_dicom(args: argparse.Namespace) -> int:
         print(f"Error: {args.dose} must be a 2-D or 3-D dose map, got shape {dose.shape}", file=sys.stderr)
         return 1
     px = _pixel_size(args)
-    geometry = _geometry_from_rtplan(args.rtplan)
+    geometry = _geometry_from_rtplan(args.rtplan, args.beam) if args.beam is not None else None
+    if geometry is not None and (geometry.beam_number is None or geometry.fraction_group_number is None):
+        print(
+            f"Error: {args.rtplan} does not list beam '{args.beam}' in exactly one fraction group, "
+            "which RT Dose needs to name it. Leave out --beam to reference the whole plan.",
+            file=sys.stderr,
+        )
+        return 1
     class_uid: str = _RT_PLAN_SOP_CLASS_UID
     instance_uid: str | None = None
     if args.rtplan:
@@ -945,6 +965,7 @@ def _cmd_export_dicom(args: argparse.Namespace) -> int:
         patient_name=args.patient,
         patient_id=args.patient_id,
         plan_label=args.plan,
+        dose_summation_type="BEAM" if geometry is not None else "PLAN",
         geometry=geometry,
         referenced_plan_sop_instance_uid=instance_uid,
         referenced_plan_sop_class_uid=class_uid,
@@ -993,7 +1014,7 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
         plan_label=args.plan,
         study_instance_uid=args.study_uid,
         series_instance_uid=args.series_uid,
-        geometry=_geometry_from_rtplan(args.rtplan),
+        geometry=_geometry_from_rtplan(args.rtplan, args.beam),
     )
     print(f"DICOM SR saved to {args.output}")
     if gamma_result is not None:

@@ -76,8 +76,8 @@ async def export_rtdose(
     patient_name: str = Form(""),
     patient_id: str = Form(""),
     plan_label: str = Form(""),
-    plan: UploadFile | None = File(None, description="Optional DICOM RT Plan for beam geometry"),
-    beam: str = Form("", description="Beam name or number from the plan (default: first beam)"),
+    plan: UploadFile | None = File(None, description="Optional DICOM RT Plan that gave the dose"),
+    beam: str = Form("", description="Number or name of the one beam that gave the dose (default: the whole plan)"),
 ) -> Response:
     """Export a dose map to a DICOM RT Dose file."""
     data = _run(

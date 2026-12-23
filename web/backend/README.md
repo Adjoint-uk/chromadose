@@ -18,7 +18,7 @@ the library and CLI are untouched.
 | POST | `/api/gamma` | Gamma analysis between measured and reference `.npy` |
 | POST | `/api/reference` | DICOM RT Dose → reference `.npy` on the measured dose's grid: one plane of a volume, optionally moved onto the film |
 | POST | `/api/plan-geometry` | IEC 61217 beam geometry from a DICOM RT Plan |
-| POST | `/api/export/rtdose` | Dose `.npy` → DICOM RT Dose download |
+| POST | `/api/export/rtdose` | Dose `.npy` → DICOM RT Dose download, with a reference to an RT Plan and one of its beams if given |
 | POST | `/api/export/sr` | QA result → DICOM Structured Report download |
 | POST | `/api/report` | Measured (± reference) → PDF QA report download |
 

@@ -728,7 +728,7 @@
       form.append("patient_name", name);
       form.append("patient_id", pid);
       form.append("plan_label", plan);
-      appendBeam(form);
+      appendBeam(form, kind);
     } else if (kind === "sr") {
       form.append("measured", measured, "measured.npy");
       if (state.reference) { form.append("reference", state.reference, state.reference.name); }
@@ -740,7 +740,7 @@
       form.append("patient_name", name);
       form.append("patient_id", pid);
       form.append("plan_label", plan);
-      appendBeam(form);
+      appendBeam(form, kind);
     } else {
       form.append("measured", measured, "measured.npy");
       if (state.reference) { form.append("reference", state.reference, state.reference.name); }
@@ -755,10 +755,13 @@
   }
 
   // The beam only goes into the DICOM exports; the PDF has no place for it.
-  function appendBeam(form) {
+  function appendBeam(form, kind) {
     if (!state.exportPlan) { return; }
+    var beam = $("#x-beam").value;
+    // The report only has a place for one beam's angles, not for a plan.
+    if (kind === "sr" && !beam) { return; }
     form.append("plan", state.exportPlan, "plan.dcm");
-    form.append("beam", $("#x-beam").value);
+    form.append("beam", beam);
   }
 
   function setExportPlan(file, beams) {
@@ -768,6 +771,10 @@
     $("#x-beam-row").hidden = !file;
     var sel = $("#x-beam");
     sel.textContent = "";
+    var whole = document.createElement("option");
+    whole.value = "";
+    whole.textContent = "The whole plan";
+    sel.appendChild(whole);
     (beams || []).forEach(function (b) {
       var o = document.createElement("option");
       // Numbers are unique within a plan; names need not be.

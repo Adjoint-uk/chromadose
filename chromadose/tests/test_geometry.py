@@ -69,6 +69,22 @@ def _write_rtplan(path, beams) -> None:  # type: ignore[no-untyped-def]
         beam_seq.append(beam)
     ds.BeamSequence = beam_seq
 
+    # Every beam is in fraction group 1 unless it says otherwise; None leaves it out.
+    groups: dict[int, list[Dataset]] = {}
+    for b in beams:
+        group = b.get("group", 1)
+        if group is not None:
+            ref = Dataset()
+            ref.ReferencedBeamNumber = b["number"]
+            groups.setdefault(group, []).append(ref)
+    group_seq = []
+    for number, refs in groups.items():
+        item = Dataset()
+        item.FractionGroupNumber = number
+        item.ReferencedBeamSequence = refs
+        group_seq.append(item)
+    ds.FractionGroupSequence = group_seq
+
     try:
         ds.save_as(str(path), enforce_file_format=True)
     except TypeError:
@@ -77,6 +93,24 @@ def _write_rtplan(path, beams) -> None:  # type: ignore[no-untyped-def]
 
 @requires_pydicom
 class TestLoadBeamGeometry:
+    def test_fraction_group(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        """A beam gets its fraction group, or None if the plan names none or several."""
+        import pydicom
+
+        angles = {"gantry": 0.0, "collimator": 0.0, "couch": 0.0}
+        plan = tmp_path / "plan.dcm"
+        _write_rtplan(plan, [
+            {"number": 1, "name": "A", "group": 1, **angles},
+            {"number": 2, "name": "B", "group": 2, **angles},
+            {"number": 3, "name": "C", "group": None, **angles},
+        ])
+        assert [b.fraction_group_number for b in load_beam_geometry(plan)] == [1, 2, None]
+
+        ds = pydicom.dcmread(str(plan))
+        ds.FractionGroupSequence[1].ReferencedBeamSequence[0].ReferencedBeamNumber = 1
+        ds.save_as(str(plan))
+        assert [b.fraction_group_number for b in load_beam_geometry(plan)] == [None, None, None]
+
     def test_reads_treatment_beams(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         plan = tmp_path / "plan.dcm"
         _write_rtplan(plan, [

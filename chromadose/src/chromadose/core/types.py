@@ -237,6 +237,8 @@ class BeamGeometry:
         beam_number: Beam number from the plan, if available.
         beam_energy_mv: Nominal beam energy in MV, if available.
         ssd_mm: Source-to-surface distance in mm, if available.
+        fraction_group_number: Number of the plan's fraction group that delivers
+            the beam, if there is exactly one.
     """
 
     gantry_angle: float = 0.0
@@ -246,6 +248,7 @@ class BeamGeometry:
     beam_number: int | None = None
     beam_energy_mv: float | None = None
     ssd_mm: float | None = None
+    fraction_group_number: int | None = None
 
     def __post_init__(self) -> None:
         for label, angle in (

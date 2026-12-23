@@ -232,7 +232,7 @@ class TestDicom:
         files.update(extra.pop("files", {}))
         return client.post("/api/export/sr", data=data, files=files)
 
-    def test_export_rtdose_with_plan_stamps_beam(self, client) -> None:  # type: ignore[no-untyped-def]
+    def test_export_rtdose_names_the_beam(self, client) -> None:  # type: ignore[no-untyped-def]
         import io
 
         import pydicom
@@ -242,14 +242,28 @@ class TestDicom:
         )
         assert resp.status_code == 200, resp.text
         ds = pydicom.dcmread(io.BytesIO(resp.content))
-        assert float(ds.GantryAngle) == 90.0
-        assert float(ds.BeamLimitingDeviceAngle) == 45.0
-        assert float(ds.PatientSupportAngle) == 10.0
+        assert "GantryAngle" not in ds  # not part of RT Dose
+        assert self._beam_numbers(ds) == [2]
         # By beam number too.
         resp = self._post_dose(
             client, data={"beam": "2"}, files={"plan": ("p.dcm", self._plan(), "application/dicom")}
         )
-        assert float(pydicom.dcmread(io.BytesIO(resp.content)).GantryAngle) == 90.0
+        assert self._beam_numbers(pydicom.dcmread(io.BytesIO(resp.content))) == [2]
+
+    @staticmethod
+    def _beam_numbers(ds) -> list[int]:  # type: ignore[no-untyped-def]
+        assert ds.DoseSummationType == "BEAM"
+        group = ds.ReferencedRTPlanSequence[0].ReferencedFractionGroupSequence[0]
+        assert group.ReferencedFractionGroupNumber == 1
+        return [int(b.ReferencedBeamNumber) for b in group.ReferencedBeamSequence]
+
+    def test_export_rtdose_beam_without_fraction_group_422(self, client) -> None:  # type: ignore[no-untyped-def]
+        plan = rtplan_bytes(
+            [{"number": 1, "name": "AP", "gantry": 0.0, "collimator": 0.0, "couch": 0.0, "group": None}]
+        )
+        resp = self._post_dose(client, data={"beam": "1"}, files={"plan": ("p.dcm", plan, "application/dicom")})
+        assert resp.status_code == 422
+        assert "fraction group" in resp.json()["detail"]
 
     def test_export_rtdose_with_plan_references_plan(self, client) -> None:  # type: ignore[no-untyped-def]
         import io
@@ -264,6 +278,9 @@ class TestDicom:
         ref = ds.ReferencedRTPlanSequence[0]
         assert ref.ReferencedSOPInstanceUID == plan_ds.SOPInstanceUID
         assert ref.ReferencedSOPClassUID == plan_ds.SOPClassUID
+        # No beam chosen: the dose is of the whole plan.
+        assert ds.DoseSummationType == "PLAN"
+        assert "ReferencedFractionGroupSequence" not in ref
 
     def test_export_rtdose_without_plan_has_no_plan_reference(self, client) -> None:  # type: ignore[no-untyped-def]
         import io
@@ -345,7 +362,7 @@ class TestDicom:
             client, data={"beam": "2"}, files={"plan": ("p.dcm", plan, "application/dicom")}
         )
         assert resp.status_code == 200, resp.text
-        assert pydicom.dcmread(io.BytesIO(resp.content)).GantryAngle == 90.0
+        assert self._beam_numbers(pydicom.dcmread(io.BytesIO(resp.content))) == [2]
 
 
 class TestReport:

@@ -84,6 +84,22 @@ def rtplan_bytes(beams: list[dict]) -> bytes:
         beam_seq.append(beam)
     ds.BeamSequence = beam_seq
 
+    # Every beam is in fraction group 1 unless it says otherwise; None leaves it out.
+    groups: dict[int, list[Dataset]] = {}
+    for b in beams:
+        group = b.get("group", 1)
+        if group is not None:
+            ref = Dataset()
+            ref.ReferencedBeamNumber = b["number"]
+            groups.setdefault(group, []).append(ref)
+    group_seq = []
+    for number, refs in groups.items():
+        item = Dataset()
+        item.FractionGroupNumber = number
+        item.ReferencedBeamSequence = refs
+        group_seq.append(item)
+    ds.FractionGroupSequence = group_seq
+
     buffer = io.BytesIO()
     try:
         ds.save_as(buffer, enforce_file_format=True)
