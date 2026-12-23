@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Web app: a Batch QA tool runs many films with one calibration, method, reference and set of gamma criteria, shows a table of doses and pass rates, and downloads it as `summary.csv`. A film that fails is reported and the rest go on, as in `chromadose batch-qa` (#26).
-- Web app: choose an RT Plan and a beam on the export page, and the RT Dose and Structured Report record the beam's gantry, collimator and couch angles. The API could already do this; the page could not (#26).
+- Web app: choose an RT Plan, and the whole plan or one beam of it, on the export page. The RT Dose refers to them and the Structured Report lists the beam's gantry, collimator and couch angles (#26).
+- `export-dicom --beam` and `export-sr --beam` choose a beam of `--rtplan` by number or name. Before, the first beam was always taken.
+
+### Changed
+- **RT Dose files only hold what the DICOM standard defines for them** (#20). `save_dicom_dose` no longer writes `GantryAngle`, `BeamLimitingDeviceAngle`, `PatientSupportAngle`, `BeamName` or `RTPlanLabel`. A dose of one beam has `DoseSummationType` `BEAM` and names the beam and its fraction group in `ReferencedRTPlanSequence`; the angles are in that plan and in the Structured Report. The plan label is in `DoseComment`. `export-dicom --rtplan` without `--beam` refers to the whole plan. Older files still load with their label. The Structured Report keeps the label in its content and no longer repeats it in `RTPlanLabel`.
 
 ### Fixed
 - Web app: a file that is not DICOM gives a clear message in the RT Plan geometry tool instead of "Request failed (500)". When a plan has a beam named after another beam's number, `beam` in the export endpoints means the number.

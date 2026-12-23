@@ -246,8 +246,6 @@ def save_dicom_sr(
     ds.Manufacturer = "chromadose"
     ds.SeriesNumber = 1
     ds.InstanceNumber = 1
-    if plan_label:
-        ds.RTPlanLabel = plan_label
 
     # SR Document General module
     ds.ContentDate = when.strftime("%Y%m%d")

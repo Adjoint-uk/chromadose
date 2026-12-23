@@ -362,6 +362,43 @@ class TestCLI:
             plan_uid = pydicom.dcmread(str(plan_path)).SOPInstanceUID
             ref = pydicom.dcmread(out_path).ReferencedRTPlanSequence[0]
             assert ref.ReferencedSOPInstanceUID == plan_uid
+            assert "ReferencedFractionGroupSequence" not in ref
+
+    @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
+    def test_export_beam_of_rtplan(self, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+        """--beam names one beam in the RT Dose and puts its angles in the SR."""
+        import pydicom
+
+        from chromadose.io.dicom_sr import read_dicom_sr
+
+        from .test_geometry import _write_rtplan
+
+        dose, plan = tmp_path / "dose.npy", tmp_path / "plan.dcm"
+        np.save(dose, np.ones((20, 20)))
+        _write_rtplan(plan, [
+            {"number": 1, "name": "AP", "gantry": 0.0, "collimator": 0.0, "couch": 0.0},
+            {"number": 2, "name": "LLAT", "gantry": 90.0, "collimator": 0.0, "couch": 0.0},
+            {"number": 3, "name": "LOOSE", "gantry": 0.0, "collimator": 0.0, "couch": 0.0, "group": None},
+        ])
+        out = tmp_path / "out.dcm"
+        export = ["export-dicom", "--dose", str(dose), "--pixel-size", "1", "-o", str(out)]
+
+        assert main([*export, "--rtplan", str(plan), "--beam", "LLAT"]) == 0
+        ds = pydicom.dcmread(out)
+        assert ds.DoseSummationType == "BEAM"
+        group = ds.ReferencedRTPlanSequence[0].ReferencedFractionGroupSequence[0]
+        assert group.ReferencedBeamSequence[0].ReferencedBeamNumber == 2
+
+        assert main([*export, "--rtplan", str(plan), "--beam", "3"]) == 1
+        assert "fraction group" in capsys.readouterr().err
+        for args, message in ((["--rtplan", str(plan), "--beam", "9"], "LLAT"), (["--beam", "1"], "--rtplan")):
+            with pytest.raises(SystemExit):
+                main([*export, *args])
+            assert message in capsys.readouterr().err
+
+        assert main(["export-sr", "--measured", str(dose), "--pixel-size", "1", "--rtplan", str(plan),
+                     "--beam", "2", "-o", str(out)]) == 0
+        assert read_dicom_sr(out)["Gantry angle"] == 90.0
 
     @pytest.mark.skipif(not _HAS_PYDICOM, reason="pydicom not installed")
     def test_export_dicom_bad_rtplan_exits_cleanly(self) -> None:

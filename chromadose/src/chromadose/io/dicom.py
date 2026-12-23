@@ -28,8 +28,16 @@ _RT_PLAN_SOP_CLASS_UID = "1.2.840.10008.5.1.4.1.1.481.5"
 # DoseSummationType values that make ReferencedRTPlanSequence required (Type 1C)
 # in the RT Dose module (PS3.3 C.8.8.3).
 _PLAN_REF_SUMMATION_TYPES = frozenset(
-    {"PLAN", "MULTI_PLAN", "FRACTION", "BEAM", "BRACHY", "CONTROL_POINT"}
+    {
+        "PLAN", "MULTI_PLAN", "FRACTION", "BEAM", "BRACHY",
+        "FRACTION_SESSION", "BEAM_SESSION", "BRACHY_SESSION", "CONTROL_POINT",
+    }
 )
+# Types for which that reference must also name the beam, and nothing below it.
+_BEAM_SUMMATION_TYPES = frozenset({"BEAM", "BEAM_SESSION"})
+# RT Dose has no attribute for the plan's label, so it goes into DoseComment after this.
+_PLAN_LABEL_PREFIX = "RT Plan: "
+_LO_MAX_LENGTH = 64
 
 
 # ImageOrientationPatient of an axial plane with columns along +x and rows along +y.
@@ -158,7 +166,11 @@ def load_dicom_dose(path: str | Path) -> RTDose:
 
     # Patient info
     patient_name = str(getattr(ds, "PatientName", ""))
+    # Files from chromadose 0.11.0 and earlier hold RTPlanLabel, which RT Dose does not define.
     plan_label = str(getattr(ds, "RTPlanLabel", ""))
+    comment = str(getattr(ds, "DoseComment", ""))
+    if not plan_label and comment.startswith(_PLAN_LABEL_PREFIX):
+        plan_label = comment[len(_PLAN_LABEL_PREFIX):]
 
     return RTDose(
         dose=dose_gy,
@@ -313,18 +325,23 @@ def save_dicom_dose(
         slice_spacing_mm: Spacing between slices in mm (3D only).
         patient_name: Patient name for the DICOM header.
         patient_id: Patient ID for the DICOM header.
-        plan_label: RT Plan label to record.
+        plan_label: RT Plan label to record. RT Dose has no attribute for it,
+            so it is written as "RT Plan: <label>" in DoseComment, which holds
+            at most 64 characters; a longer label is cut.
         dose_summation_type: DICOM DoseSummationType, e.g. "PLAN" or "BEAM".
-        geometry: Optional IEC 61217 beam geometry to record. When given, the
-            gantry / collimator / couch angles are written as standard DICOM
-            angle attributes (a supplementary annotation — these belong to the
-            RT Beam module, not the RT Dose IOD, but are widely readable).
+        geometry: The beam that gave the dose, from :func:`load_beam_geometry`,
+            for DoseSummationType BEAM or BEAM_SESSION. Its fraction group and
+            beam numbers go into ReferencedRTPlanSequence. RT Dose has no
+            attributes for beam angles: they are read from the plan, or from the
+            report written by :func:`save_dicom_sr`. With another type the beam
+            cannot be recorded, and a UserWarning says so.
         referenced_plan_sop_instance_uid: SOP Instance UID of the RT Plan this
             dose was computed for. When given, a ReferencedRTPlanSequence is
-            written. DICOM requires it for DoseSummationType PLAN, MULTI_PLAN,
-            FRACTION, BEAM, BRACHY and CONTROL_POINT; if one of those is used
-            (PLAN is the default) and no UID is given, a UserWarning is emitted
-            and the file is written without the sequence (not conformant).
+            written. DICOM requires it for every DoseSummationType except
+            PLAN_OVERVIEW and RECORD; if it is missing (PLAN is the default
+            type), a UserWarning is emitted and the file is written without the
+            sequence (not conformant). The same goes for BEAM without the
+            numbers of the beam and its fraction group.
         referenced_plan_sop_class_uid: SOP Class UID of the referenced plan;
             defaults to RT Plan Storage.
 
@@ -416,16 +433,6 @@ def save_dicom_dose(
     ds.InstanceNumber = 1
     ds.ContentDate = when.strftime("%Y%m%d")
     ds.ContentTime = when.strftime("%H%M%S")
-    if plan_label:
-        ds.RTPlanLabel = plan_label
-
-    # IEC 61217 beam geometry (supplementary annotation)
-    if geometry is not None:
-        ds.GantryAngle = _ds(geometry.gantry_angle)
-        ds.BeamLimitingDeviceAngle = _ds(geometry.collimator_angle)
-        ds.PatientSupportAngle = _ds(geometry.couch_angle)
-        if geometry.beam_name:
-            ds.BeamName = geometry.beam_name
 
     # Image geometry
     ds.ImagePositionPatient = [_ds(x) for x in origin_mm]
@@ -447,11 +454,36 @@ def save_dicom_dose(
     ds.DoseUnits = "GY"
     ds.DoseType = "PHYSICAL"
     ds.DoseSummationType = dose_summation_type
+    if plan_label:
+        ds.DoseComment = (_PLAN_LABEL_PREFIX + plan_label)[:_LO_MAX_LENGTH]
+    if geometry is not None and dose_summation_type not in _BEAM_SUMMATION_TYPES:
+        warnings.warn(
+            f"the beam is not recorded: an RT Dose with DoseSummationType {dose_summation_type!r} "
+            "cannot name one. Use 'BEAM' if the dose is of that beam alone.",
+            UserWarning,
+            stacklevel=2,
+        )
     if referenced_plan_sop_instance_uid:
         ref = Dataset()
         ref.ReferencedSOPClassUID = UID(referenced_plan_sop_class_uid)
         ref.ReferencedSOPInstanceUID = UID(referenced_plan_sop_instance_uid)
         ds.ReferencedRTPlanSequence = [ref]
+        if dose_summation_type in _BEAM_SUMMATION_TYPES:
+            if geometry is None or geometry.beam_number is None or geometry.fraction_group_number is None:
+                warnings.warn(
+                    f"DoseSummationType {dose_summation_type!r} requires the numbers of the beam and "
+                    "its fraction group, but geometry does not give both; the RT Dose file will not "
+                    "be DICOM-conformant.",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            else:
+                beam_ref = Dataset()
+                beam_ref.ReferencedBeamNumber = geometry.beam_number
+                group_ref = Dataset()
+                group_ref.ReferencedFractionGroupNumber = geometry.fraction_group_number
+                group_ref.ReferencedBeamSequence = [beam_ref]
+                ref.ReferencedFractionGroupSequence = [group_ref]
     elif dose_summation_type in _PLAN_REF_SUMMATION_TYPES:
         warnings.warn(
             f"DoseSummationType {dose_summation_type!r} requires "
@@ -539,6 +571,38 @@ def load_rt_plan_reference(path: str | Path) -> tuple[str, str]:
     return str(class_uid), str(instance_uid)
 
 
+def _fraction_groups_by_beam(plan: Any) -> dict[int, int]:
+    """Map each beam number of an RT Plan to its fraction group, leaving out beams in several."""
+    groups: dict[int, set[int]] = {}
+    for group in getattr(plan, "FractionGroupSequence", None) or []:
+        group_number = _dicom_value(group, "FractionGroupNumber")
+        for ref in getattr(group, "ReferencedBeamSequence", None) or []:
+            beam_number = _dicom_value(ref, "ReferencedBeamNumber")
+            if group_number is not None and beam_number is not None:
+                groups.setdefault(int(beam_number), set()).add(int(group_number))
+    return {beam: numbers.pop() for beam, numbers in groups.items() if len(numbers) == 1}
+
+
+def select_beam(beams: list[BeamGeometry], beam: str) -> BeamGeometry:
+    """Find a beam by number or name.
+
+    Numbers go first: they are unique in a plan, and a beam may be named after
+    another's number.
+
+    Raises:
+        ValueError: If no beam matches. The message lists the beams.
+    """
+    beam = beam.strip()
+    for b in beams:
+        if b.beam_number is not None and str(b.beam_number) == beam:
+            return b
+    for b in beams:
+        if b.beam_name == beam:
+            return b
+    names = ", ".join(b.beam_name or f"#{b.beam_number}" for b in beams)
+    raise ValueError(f"Unknown beam '{beam}'; available beams: {names}")
+
+
 def load_beam_geometry(
     path: str | Path, include_setup: bool = False
 ) -> list[BeamGeometry]:
@@ -573,6 +637,7 @@ def load_beam_geometry(
     if not hasattr(ds, "BeamSequence"):
         raise ValueError(f"File has no BeamSequence (not an RT Plan?): {path}")
 
+    fraction_groups = _fraction_groups_by_beam(ds)
     beams: list[BeamGeometry] = []
     for beam in ds.BeamSequence:
         delivery = _dicom_value(beam, "TreatmentDeliveryType")
@@ -594,6 +659,7 @@ def load_beam_geometry(
                 beam_number=int(number) if number is not None else None,
                 beam_energy_mv=_opt_float(cp0, "NominalBeamEnergy") if cp0 is not None else None,
                 ssd_mm=_opt_float(cp0, "SourceToSurfaceDistance") if cp0 is not None else None,
+                fraction_group_number=fraction_groups.get(int(number)) if number is not None else None,
             )
         )
     return beams

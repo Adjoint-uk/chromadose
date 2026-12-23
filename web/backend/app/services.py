@@ -437,28 +437,19 @@ def _load_beams(rtplan: bytes, *, include_setup: bool = False) -> Any:
 
 
 def _select_geometry(rtplan: bytes | None, beam: str):  # type: ignore[no-untyped-def]
-    """Pick the beam geometry to stamp from an RT Plan (first beam if ``beam`` is empty).
+    """Pick a beam of an RT Plan by number or name (first beam if ``beam`` is empty).
 
-    ``beam`` is a beam number or name. Numbers go first: they are unique in a plan,
-    and a beam may be named after another's number. Raises ValueError (HTTP 422) listing
-    the available beam names if it matches nothing, or if the upload is not a DICOM file.
+    Raises ValueError (HTTP 422) listing the available beam names if it matches
+    nothing, or if the upload is not a DICOM file.
     """
+    from chromadose.io.dicom import select_beam
+
     if not rtplan:
         return None
     beams = _load_beams(rtplan)
     if not beams:
         raise ValueError("RT Plan has no treatment beams")
-    beam = beam.strip()
-    if not beam:
-        return beams[0]
-    for b in beams:
-        if b.beam_number is not None and str(b.beam_number) == beam:
-            return b
-    for b in beams:
-        if b.beam_name == beam:
-            return b
-    names = ", ".join(b.beam_name or f"#{b.beam_number}" for b in beams)
-    raise ValueError(f"Unknown beam '{beam}'; available beams: {names}")
+    return select_beam(beams, beam) if beam.strip() else beams[0]
 
 
 def export_rtdose(
@@ -471,7 +462,10 @@ def export_rtdose(
     rtplan: bytes | None = None,
     beam: str = "",
 ) -> bytes:
-    """Export a dose map (.npy) to a DICOM RT Dose file, returned as bytes."""
+    """Export a dose map (.npy) to a DICOM RT Dose file, returned as bytes.
+
+    With an RT Plan the file references the plan, and with ``beam`` that one beam of it.
+    """
     from chromadose.io.dicom import save_dicom_dose
 
     array = _load_npy(dose)
@@ -486,7 +480,12 @@ def export_rtdose(
                 plan_class_uid, plan_instance_uid = load_rt_plan_reference(plan_path)
         except InvalidDicomError as exc:
             raise ValueError(f"Invalid RT Plan upload: {exc}") from exc
-    geometry = _select_geometry(rtplan, beam)
+    geometry = _select_geometry(rtplan, beam) if beam.strip() else None
+    if geometry is not None and (geometry.beam_number is None or geometry.fraction_group_number is None):
+        raise ValueError(
+            f"The RT Plan does not list beam '{beam}' in exactly one fraction group, which RT Dose "
+            "needs to name it. Choose the whole plan instead."
+        )
     extra: dict[str, str] = {}
     if plan_instance_uid is not None and plan_class_uid is not None:
         extra = {
@@ -500,6 +499,7 @@ def export_rtdose(
             patient_name=patient_name,
             patient_id=patient_id,
             plan_label=plan_label,
+            dose_summation_type="BEAM" if geometry is not None else "PLAN",
             geometry=geometry,
             **extra,
         )

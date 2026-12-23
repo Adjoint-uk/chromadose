@@ -305,8 +305,8 @@
         </div>
 
         <div class="card">
-          <h3>Beam (optional)</h3>
-          <p class="hint">Record the beam's gantry, collimator and couch angles, and which plan it came from, in the RT Dose and Structured Report. The PDF report does not show them. The plan file itself carries the patient's name and ID, so use an anonymised plan. Its name and ID are not copied into the exports.</p>
+          <h3>Plan and beam (optional)</h3>
+          <p class="hint">Record what the film measured. The RT Dose then refers to the plan, and to the beam if you choose one. The Structured Report lists the chosen beam's gantry, collimator and couch angles. The PDF report shows neither. The plan file itself carries the patient's name and ID, so use an anonymised plan. Its name and ID are not copied into the exports.</p>
           <label class="file-inline">
             <span class="btn">Choose RT Plan</span>
             <input type="file" id="x-rtplan" accept=".dcm,application/dicom">
@@ -314,7 +314,7 @@
           </label>
           <button type="button" class="link" id="x-rtplan-clear" hidden>Remove</button>
           <div class="field-row" id="x-beam-row" hidden>
-            <label class="field"><span>Beam</span><select id="x-beam"></select></label>
+            <label class="field"><span>The film measured</span><select id="x-beam"></select></label>
           </div>
         </div>
 

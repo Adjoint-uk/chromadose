@@ -18,7 +18,8 @@ app.js       state, API calls, rendering (no framework, no external requests)
 2. **Calculate dose**: upload the treatment film, pick a method, get a dose map.
 3. **Compare**: gamma analysis against a reference, a DICOM RT Dose or `.npy` (criteria, threshold, pixel size).
 4. **Export & report**: DICOM RT Dose, DICOM Structured Report, or a PDF QA report. With
-   an RT Plan, the two DICOM exports record the chosen beam's angles.
+   an RT Plan, the RT Dose refers to the plan or to one of its beams, and the Structured
+   Report lists that beam's angles.
 5. **Tool: Batch QA**: steps 2 and 3 for many films, with the calibration, method, reference
    and gamma settings chosen in those steps. Films run one after the other through the same
    endpoints; the results download as a `summary.csv` with `chromadose batch-qa`'s columns.
