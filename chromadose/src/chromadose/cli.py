@@ -19,6 +19,7 @@ Uses argparse (stdlib) to avoid extra dependencies.
 from __future__ import annotations
 
 import argparse
+import csv
 import math
 import sys
 from pathlib import Path
@@ -812,9 +813,8 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
         film_origin = (float(args.film_origin_mm[0]), float(args.film_origin_mm[1]))
 
     align = args.align_mm is not None and ref_source is not None
-    summary_lines = [
-        "film,max_dose_Gy,mean_dose_Gy,gamma_pass_rate_pct" + (",dx_mm,dy_mm,angle_deg" if align else "")
-    ]
+    shift_columns = ["dx_mm", "dy_mm", "angle_deg"] if align else []
+    summary = [["film", "max_dose_Gy", "mean_dose_Gy", "gamma_pass_rate_pct", *shift_columns]]
     failures = 0
 
     for film_path in args.films:
@@ -837,7 +837,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
 
             pass_rate_str = ""
             pass_rate_pct = ""
-            shift_csv = ""
+            shift: list[str] = []
             if ref_source is not None:
                 reference = _reference_for_film(
                     ref_source, result.dose.shape, pixel_size, film_origin
@@ -847,7 +847,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
                     reg = _align_reference(reference, result.dose, pixel_size, args.align_mm, name)
                     reference = reg.registered
                     np.save(outdir / f"{name}_reference.npy", reference)
-                    shift_csv = f",{reg.dx_mm:.2f},{reg.dy_mm:.2f},{reg.angle_deg:.2f}"
+                    shift = [f"{reg.dx_mm:.2f}", f"{reg.dy_mm:.2f}", f"{reg.angle_deg:.2f}"]
                     shift_str = (
                         f"  (reference moved x {reg.dx_mm:+.1f} mm, y {reg.dy_mm:+.1f} mm, "
                         f"{reg.angle_deg:+.2f} degrees)"
@@ -868,17 +868,19 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
                 f"[ OK ] {name}: max {np.max(result.dose):.3f} Gy, "
                 f"mean {np.mean(result.dose):.3f} Gy{pass_rate_str}"
             )
-            summary_lines.append(
-                f"{name},{np.max(result.dose):.4f},{np.mean(result.dose):.4f},{pass_rate_pct}{shift_csv}"
+            summary.append(
+                [name, f"{np.max(result.dose):.4f}", f"{np.mean(result.dose):.4f}", pass_rate_pct, *shift]
             )
         except Exception as exc:  # noqa: BLE001 — report and continue the batch
             print(f"[FAIL] {film_path}: {exc}", file=sys.stderr)
-            summary_lines.append(f"{name},,," + (",,," if align else ""))
+            summary.append([name, "", "", "", *("" for _ in shift_columns)])
             failures += 1
             continue
 
     summary_path = outdir / "summary.csv"
-    summary_path.write_text("\n".join(summary_lines) + "\n")
+    # The csv module quotes a film name that holds a comma or a quote.
+    with summary_path.open("w", encoding="utf-8", newline="") as f:
+        csv.writer(f, lineterminator="\n").writerows(summary)
 
     n_ok = len(args.films) - failures
     print(f"\nProcessed {n_ok}/{len(args.films)} films -> {outdir}/ (summary.csv)")

@@ -1,5 +1,6 @@
 """Tests for the CLI module."""
 
+import csv
 import importlib.util
 import tempfile
 from pathlib import Path
@@ -905,6 +906,24 @@ class TestAlign:
         assert float(values["dy_mm"]) == pytest.approx(5, abs=0.1)
         assert float(values["gamma_pass_rate_pct"]) > 99
         assert (out / "film_reference.npy").exists()
+
+
+def test_batch_qa_summary_quotes_a_film_name_with_a_comma(tmp_path: Path) -> None:
+    cal = Calibration.from_arrays(
+        np.array([0, 1, 2, 4.0]), *(np.array([0.7, 0.55, 0.46, 0.35]) + k for k in (0.0, 0.05, 0.1))
+    )
+    cal.save(tmp_path / "cal.json")
+    good, broken = tmp_path / "beam 1, gantry 90.tif", tmp_path / "beam 2, gantry 0.tif"
+    tifffile.imwrite(good, np.full((8, 8, 3), 32768, dtype=np.uint16), photometric="rgb")
+    broken.write_text("not a TIFF")
+
+    out = tmp_path / "out"
+    assert main(["batch-qa", str(good), str(broken), "--cal", str(tmp_path / "cal.json"), "--outdir", str(out)]) == 1
+    with (out / "summary.csv").open(encoding="utf-8", newline="") as f:
+        header, *rows = csv.reader(f)
+    assert [len(row) for row in rows] == [len(header)] * 2
+    assert [row[0] for row in rows] == ["beam 1, gantry 90", "beam 2, gantry 0"]
+    assert float(rows[0][1]) > 0
 
 
 def test_batch_qa_rejects_films_with_one_name(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
