@@ -326,6 +326,27 @@ class TestDicom:
             assert resp.status_code == 422
             assert "RT Plan" in resp.json()["detail"]
 
+    def test_plan_geometry_garbage_422(self, client) -> None:  # type: ignore[no-untyped-def]
+        resp = client.post(
+            "/api/plan-geometry",
+            files={"rtplan": ("p.dcm", b"not a dicom file" * 20, "application/dicom")},
+        )
+        assert resp.status_code == 422
+        assert "RT Plan" in resp.json()["detail"]
+
+    def test_beam_number_wins_over_a_beam_named_after_it(self, client) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        plan = rtplan_bytes([
+            {"number": 1, "name": "2", "gantry": 10.0, "collimator": 0.0, "couch": 0.0},
+            {"number": 2, "name": "LAT", "gantry": 90.0, "collimator": 0.0, "couch": 0.0},
+        ])
+        resp = self._post_dose(
+            client, data={"beam": "2"}, files={"plan": ("p.dcm", plan, "application/dicom")}
+        )
+        assert resp.status_code == 200, resp.text
+        assert pydicom.dcmread(io.BytesIO(resp.content)).GantryAngle == 90.0
+
 
 class TestReport:
     def test_report_pdf(self, client) -> None:  # type: ignore[no-untyped-def]

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Web app: choose an RT Plan and a beam on the export page, and the RT Dose and Structured Report record the beam's gantry, collimator and couch angles. The API could already do this; the page could not (#26).
+
+### Fixed
+- Web app: a file that is not DICOM gives a clear message in the RT Plan geometry tool instead of "Request failed (500)". When a plan has a beam named after another beam's number, `beam` in the export endpoints means the number.
+
 ## [0.11.0] - 2026-12-22
 
 **Gamma pass rates change.** They now agree with PyMedPhys and are higher than 0.10.0 reported, most on coarse grids. `gamma_2d(..., interp_fraction=0)` gives the old numbers.

@@ -16,8 +16,9 @@ app.js       state, API calls, rendering (no framework, no external requests)
    filenames like `cal_2Gy.tif`), and fit the response curves. Or load a saved
    `calibration.json`. Shows the fitted curves and parameters.
 2. **Calculate dose**: upload the treatment film, pick a method, get a dose map.
-3. **Compare**: gamma analysis against a reference `.npy` (criteria, threshold, pixel size).
-4. **Export & report**: DICOM RT Dose, DICOM Structured Report, or a PDF QA report.
+3. **Compare**: gamma analysis against a reference, a DICOM RT Dose or `.npy` (criteria, threshold, pixel size).
+4. **Export & report**: DICOM RT Dose, DICOM Structured Report, or a PDF QA report. With
+   an RT Plan, the two DICOM exports record the chosen beam's angles.
 5. **Tool: RT Plan geometry**: IEC 61217 beam angles from a DICOM RT Plan.
 
 ## Run it
@@ -40,14 +41,10 @@ Set `CHROMADOSE_FRONTEND_DIR` to serve a different directory (the Docker image d
 - **Steps are deep-linkable** (`/#compare`) and Back/Forward move between them.
 - **Untrusted text is never inserted as HTML.** File names and RT Plan beam names
   go through `textContent`.
-- The references and measured dose are exchanged as NumPy `.npy` files, because
-  that is what the API takes. Reading a DICOM RT Dose as the reference is a
-  CLI/library feature for now (`chromadose batch-qa --ref plan.dcm`).
+- The measured dose and the reference are exchanged as NumPy `.npy` files, because
+  that is what the API takes. `/api/reference` turns a DICOM RT Dose into one.
 
 ## Known gaps
 
-- The export endpoints do not yet accept an RT Plan, so beam geometry is not
-  stamped into the exports from the web UI (it is available through the
-  library and CLI).
-- Only the file-based methods (`micke`, `mayer`) are exposed, as in the CLI.
+- Multigaussian and ANN are not offered; see `../backend/README.md`.
 - This is a first pass to prove the flow end to end; it is not the final design.
