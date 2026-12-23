@@ -29,7 +29,10 @@ env:
     ^(DESIGN|TODO|LITERATURE_REVIEW|OPEN_SOURCE_ANALYSIS)\.md$
     ^chromadose/src/.+\.py$
     ^chromadose/tests/.+\.py$
-    ^chromadose/CHANGELOG\.md$
+    ^chromadose/src/.+/py\.typed$
+    ^chromadose/docs/.+\.md$
+    ^chromadose/benchmarks/.+\.(py|md)$
+    ^chromadose/(CHANGELOG|CONTRIBUTING)\.md$
     ^web/backend/.+\.py$
     ^web/frontend/.+\.(js|jsx|ts|tsx|css|html)$
   # The gate list (paths only Chris merges) is .github/CODEOWNERS: every path with an owner there waits for him.
