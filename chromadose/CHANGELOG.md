@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Web app: a Batch QA tool runs many films with one calibration, method, reference and set of gamma criteria, shows a table of doses and pass rates, and downloads it as `summary.csv`. A film that fails is reported and the rest go on, as in `chromadose batch-qa` (#26).
 - Web app: choose an RT Plan and a beam on the export page, and the RT Dose and Structured Report record the beam's gantry, collimator and couch angles. The API could already do this; the page could not (#26).
 
 ### Fixed
