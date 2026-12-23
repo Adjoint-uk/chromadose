@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Web app: a Batch QA tool runs many films with one calibration, method, reference and set of gamma criteria, shows a table of doses and pass rates, and downloads it as `summary.csv`. A film that fails is reported and the rest go on, as in `chromadose batch-qa` (#26).
+- Web app: choose an RT Plan and a beam on the export page, and the RT Dose and Structured Report record the beam's gantry, collimator and couch angles. The API could already do this; the page could not (#26).
+
+### Fixed
+- Web app: a file that is not DICOM gives a clear message in the RT Plan geometry tool instead of "Request failed (500)". When a plan has a beam named after another beam's number, `beam` in the export endpoints means the number.
+- `chromadose batch-qa` quotes a film name that holds a comma in `summary.csv`. Before, the name was split and every number in that row moved one column to the right.
+
 ## [0.11.0] - 2026-12-22
 
 **Gamma pass rates change.** They now agree with PyMedPhys and are higher than 0.10.0 reported, most on coarse grids. `gamma_2d(..., interp_fraction=0)` gives the old numbers.

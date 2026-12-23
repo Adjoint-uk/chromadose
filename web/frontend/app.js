@@ -10,7 +10,7 @@
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
-  var STEPS = ["calibrate", "solve", "compare", "export", "plan"];
+  var STEPS = ["calibrate", "solve", "compare", "export", "batch", "plan"];
 
   var state = {
     calFiles: [],       // [{ file, dose }]
@@ -23,6 +23,10 @@
     lastMethod: "",
     gammaDone: false,
     planFile: null,
+    batch: [],          // [{ file, status, result, notes }] for the batch tool
+    batchRunning: false,
+    batchStop: false,
+    exportPlan: null,   // File: RT Plan whose beam is recorded in the exports
     calLateral: null,   // File: lateral correction JSON for calibration films
     solveLateral: null, // File: lateral correction JSON for the treatment film
     methodInfo: {},     // name -> { label, description, validated }
@@ -211,6 +215,8 @@
     $("#export-ref-line").textContent = state.reference
       ? "Reference: " + state.reference.name + ". Gamma will be included."
       : "No reference. The report and SR will omit the gamma section. Add one in step 3.";
+
+    refreshBatch();
 
     markDone("calibrate", !!state.calibration);
     markDone("solve", !!state.measured);
@@ -466,6 +472,32 @@
 
   /* ---------- 2 · solve ---------- */
 
+  // The step 2 settings, read once so that a batch is not changed half way.
+  function solveSettings() {
+    return {
+      calibration: new Blob([JSON.stringify(state.calibration)], { type: "application/json" }),
+      method: $("#method").value,
+      smoothing: $("#smoothing-mm").value || "1.0",
+      lateral: state.solveLateral,
+      lateralOrigin: $("#lateral-origin").value,
+      lateralAxis: $("#lateral-axis").value
+    };
+  }
+
+  function solveForm(film, s) {
+    var form = new FormData();
+    form.append("film", film, film.name);
+    form.append("calibration", s.calibration, "calibration.json");
+    form.append("method", s.method);
+    if (s.method === "smoothed") { form.append("smoothing_mm", s.smoothing); }
+    if (s.lateral) {
+      form.append("lateral", s.lateral, s.lateral.name);
+      if (s.lateralOrigin !== "") { form.append("lateral_origin_mm", s.lateralOrigin); }
+      form.append("lateral_axis", s.lateralAxis);
+    }
+    return form;
+  }
+
   function initSolve() {
     $("#method").addEventListener("change", updateMethodUI);
     lateralPicker("solve", "solveLateral");
@@ -478,17 +510,9 @@
 
     $("#btn-solve").addEventListener("click", function () {
       var btn = this;
-      var method = $("#method").value;
-      var form = new FormData();
-      form.append("film", state.filmFile, state.filmFile.name);
-      form.append("calibration", new Blob([JSON.stringify(state.calibration)], { type: "application/json" }), "calibration.json");
-      form.append("method", method);
-      if (method === "smoothed") { form.append("smoothing_mm", $("#smoothing-mm").value || "1.0"); }
-      if (state.solveLateral) {
-        form.append("lateral", state.solveLateral, state.solveLateral.name);
-        if ($("#lateral-origin").value !== "") { form.append("lateral_origin_mm", $("#lateral-origin").value); }
-        form.append("lateral_axis", $("#lateral-axis").value);
-      }
+      var settings = solveSettings();
+      var method = settings.method;
+      var form = solveForm(state.filmFile, settings);
       message("solve", "info", "Calculating dose…");
       busy(btn, function () { return api("/api/solve", form); }).then(function (res) {
         var stats = $("#solve-stats");
@@ -535,6 +559,38 @@
     if (state.refDose) { fileLine("#ref-name", state.refDose.name); }
   }
 
+  // The step 3 settings for making a reference from a DICOM RT Dose.
+  function planeSettings() {
+    var s = { dose: state.refDose, plane: $("#ref-plane").value, position: $("#ref-position").value, align: $("#ref-align").value };
+    if (s.plane && s.position === "") { throw new Error("Enter the position of the plane in mm."); }
+    return s;
+  }
+
+  function referenceForm(measured, pixel, s) {
+    var form = new FormData();
+    form.append("measured", measured, "measured.npy");
+    form.append("dose", s.dose, "dose.dcm");
+    form.append("pixel_size_mm", pixel);
+    if (s.plane) {
+      form.append("plane", s.plane);
+      form.append("position_mm", s.position);
+    }
+    if (s.align !== "") { form.append("align_mm", s.align); }
+    return form;
+  }
+
+  function gammaForm(measured, reference, pixel, criteria, threshold) {
+    var form = new FormData();
+    form.append("measured", measured, "measured.npy");
+    form.append("reference", reference, "reference.npy");
+    form.append("criteria", criteria);
+    form.append("threshold", threshold);
+    form.append("pixel_size_mm", pixel);
+    return form;
+  }
+
+  function criteriaText() { return numberAt("dose-crit") + "/" + numberAt("dta-crit"); }
+
   function initCompare() {
     dropzone($("#ref-drop"), function (files) {
       var isNpy = /\.npy$/i.test(files[0].name);
@@ -557,22 +613,10 @@
     });
 
     $("#btn-reference").addEventListener("click", function () {
-      var plane = $("#ref-plane").value;
-      var position = $("#ref-position").value;
-      if (plane && position === "") {
-        message("reference", "error", "Enter the position of the plane in mm.");
-        return;
-      }
+      var settings;
+      try { settings = planeSettings(); } catch (e) { message("reference", "error", e.message); return; }
       var made = { measured: state.measured, pixel: numberAt("pixel") };
-      var form = new FormData();
-      form.append("measured", state.measured.blob, "measured.npy");
-      form.append("dose", state.refDose, "dose.dcm");
-      form.append("pixel_size_mm", made.pixel);
-      if (plane) {
-        form.append("plane", plane);
-        form.append("position_mm", position);
-      }
-      if ($("#ref-align").value !== "") { form.append("align_mm", $("#ref-align").value); }
+      var form = referenceForm(state.measured.blob, made.pixel, settings);
       var name = state.refDose.name;
       dropMadeReference();
       message("reference", "info", "Reading the dose…");
@@ -617,12 +661,7 @@
 
     $("#btn-gamma").addEventListener("click", function () {
       var btn = this;
-      var form = new FormData();
-      form.append("measured", state.measured.blob, "measured.npy");
-      form.append("reference", state.reference, state.reference.name);
-      form.append("criteria", numberAt("dose-crit") + "/" + numberAt("dta-crit"));
-      form.append("threshold", numberAt("threshold"));
-      form.append("pixel_size_mm", numberAt("pixel"));
+      var form = gammaForm(state.measured.blob, state.reference, numberAt("pixel"), criteriaText(), numberAt("threshold"));
       message("compare", "info", "Running gamma analysis…");
       busy(btn, function () { return api("/api/gamma", form); }).then(function (res) {
         var target = Number($("#target-pass").value);
@@ -689,6 +728,7 @@
       form.append("patient_name", name);
       form.append("patient_id", pid);
       form.append("plan_label", plan);
+      appendBeam(form);
     } else if (kind === "sr") {
       form.append("measured", measured, "measured.npy");
       if (state.reference) { form.append("reference", state.reference, state.reference.name); }
@@ -700,6 +740,7 @@
       form.append("patient_name", name);
       form.append("patient_id", pid);
       form.append("plan_label", plan);
+      appendBeam(form);
     } else {
       form.append("measured", measured, "measured.npy");
       if (state.reference) { form.append("reference", state.reference, state.reference.name); }
@@ -711,6 +752,57 @@
       form.append("pixel_size_mm", numberAt("pixel"));
     }
     return form;
+  }
+
+  // The beam only goes into the DICOM exports; the PDF has no place for it.
+  function appendBeam(form) {
+    if (!state.exportPlan) { return; }
+    form.append("plan", state.exportPlan, "plan.dcm");
+    form.append("beam", $("#x-beam").value);
+  }
+
+  function setExportPlan(file, beams) {
+    state.exportPlan = file;
+    $("#x-rtplan-name").textContent = file ? file.name : "None";
+    $("#x-rtplan-clear").hidden = !file;
+    $("#x-beam-row").hidden = !file;
+    var sel = $("#x-beam");
+    sel.textContent = "";
+    (beams || []).forEach(function (b) {
+      var o = document.createElement("option");
+      // Numbers are unique within a plan; names need not be.
+      o.value = b.beam_number === null ? b.beam_name : String(b.beam_number);
+      o.textContent = (b.beam_name || "Beam " + b.beam_number) + " · gantry " + fmt(b.gantry_angle, 1) +
+        "°, collimator " + fmt(b.collimator_angle, 1) + "°, couch " + fmt(b.couch_angle, 1) + "°";
+      sel.appendChild(o);
+    });
+  }
+
+  function initExportPlan() {
+    var input = $("#x-rtplan");
+    var latest = 0;  // ignore the answer for a plan that has since been replaced or removed
+    input.addEventListener("change", function () {
+      var f = input.files[0];
+      input.value = "";
+      if (!f) { return; }
+      var mine = ++latest;
+      setExportPlan(null);
+      var form = new FormData();
+      form.append("rtplan", f, "plan.dcm");
+      message("export", "info", "Reading plan…");
+      api("/api/plan-geometry", form).then(function (res) {
+        if (mine !== latest) { return; }
+        if (!res.beams.length) { throw new Error("That RT Plan has no treatment beams."); }
+        setExportPlan(f, res.beams);
+        message("export", "", "");
+      }).catch(function (e) {
+        if (mine === latest) { message("export", "error", e.message); }
+      });
+    });
+    $("#x-rtplan-clear").addEventListener("click", function () {
+      latest++;
+      setExportPlan(null);
+    });
   }
 
   var EXPORTS = {
@@ -730,6 +822,187 @@
           download(blob, spec.file);
           message("export", "ok", spec.label + " downloaded as " + spec.file + ".");
         }).catch(function (e) { message("export", "error", e.message); });
+      });
+    });
+  }
+
+  /* ---------- tool · batch QA ---------- */
+
+  function refreshBatch() {
+    $("#batch-cal").textContent = state.calibration ? "Ready" : "None yet. Build or load one first.";
+    var method = $("#method").value;
+    var info = state.methodInfo[method] || {};
+    $("#batch-method").textContent = (info.label || method) +
+      (method === "smoothed" ? ", " + ($("#smoothing-mm").value || "1.0") + " mm" : "") +
+      (state.solveLateral ? ", lateral corrected" : "");
+    var plane = $("#ref-plane").value;
+    $("#batch-ref").textContent = state.refDose
+      ? state.refDose.name + " (" + (plane ? plane + " plane at " + ($("#ref-position").value || "?") + " mm" : "slice with the highest dose") +
+        ($("#ref-align").value !== "" ? ", moved onto each film by up to " + $("#ref-align").value + " mm" : "") + ")"
+      : state.reference ? state.reference.name : "None. Only the dose of each film is calculated.";
+    $("#batch-criteria").textContent = criteriaText() + ", threshold " + numberAt("threshold") + " %, target " + $("#target-pass").value + " %";
+
+    var running = state.batchRunning;
+    $("#btn-batch").disabled = running || !(state.calibration && state.batch.length);
+    $("#btn-batch-stop").hidden = !running;
+    $("#btn-batch-clear").hidden = running || !state.batch.length;
+    $("#batch-drop input").disabled = running;
+    $("#btn-batch-csv").disabled = running || !state.batch.some(function (row) { return row.status === "done" || row.status === "failed"; });
+  }
+
+  function renderBatch() {
+    var target = Number($("#target-pass").value);
+    var body = $("#batch-table tbody");
+    body.textContent = "";
+    state.batch.forEach(function (row) {
+      var r = row.result || {};
+      var tr = document.createElement("tr");
+      [row.file.name, fmt(r.max), fmt(r.mean)].forEach(function (v) {
+        var td = document.createElement("td");
+        td.textContent = v;
+        tr.appendChild(td);
+      });
+      var pass = document.createElement("td");
+      if (r.pass === undefined) {
+        pass.textContent = "–";
+      } else {
+        var chip = document.createElement("span");
+        chip.className = "chip " + (r.pass >= target ? "good" : "bad");
+        chip.textContent = fmt(r.pass, 1) + " %";
+        pass.appendChild(chip);
+      }
+      var notes = document.createElement("td");
+      notes.className = "batch-notes";
+      notes.textContent = { waiting: "Waiting", running: "Working…", done: "", failed: "Failed: " }[row.status] +
+        (r.shift ? ["Reference moved " + fmt(r.shift.dx_mm, 1) + " mm in x and " + fmt(r.shift.dy_mm, 1) + " mm in y, and turned " + fmt(r.shift.angle_deg, 1) + "°."] : [])
+          .concat(row.notes).join(" ");
+      tr.appendChild(pass);
+      tr.appendChild(notes);
+      body.appendChild(tr);
+    });
+    $("#batch-result").hidden = !state.batch.length;
+  }
+
+  // One film: dose, then the reference on its grid, then gamma. Fills in `row`.
+  function runBatchFilm(row, s) {
+    row.status = "running";
+    row.result = null;
+    row.notes = [];
+    renderBatch();
+    var measured, pixel;
+    return api("/api/solve", solveForm(row.file, s.solve)).then(function (res) {
+      row.result = { max: res.max_dose_gy, mean: res.mean_dose_gy };
+      row.notes = res.warnings || [];
+      measured = b64ToBlob(res.dose_npy_b64);
+      pixel = s.pixel || res.pixel_size_mm;
+      if (res.dpi_assumed && !s.pixel && (s.plane || s.reference)) {
+        row.notes = row.notes.concat("Pixel size " + fmt(pixel) + " mm is a guess, because the scan has no resolution in its TIFF. " +
+          "The gamma result is not reliable: enter the pixel size and run again.");
+      }
+      if (!s.plane) { return s.reference; }
+      return api("/api/reference", referenceForm(measured, pixel, s.plane)).then(function (ref) {
+        row.notes = row.notes.concat(ref.warnings);
+        if (ref.shift) { row.result.shift = ref.shift; }
+        return b64ToBlob(ref.reference_npy_b64);
+      });
+    }).then(function (reference) {
+      if (!reference) { return; }
+      return api("/api/gamma", gammaForm(measured, reference, pixel, s.criteria, s.threshold)).then(function (res) {
+        // No evaluated point is no result, not a 0 % pass rate.
+        if (res.points_evaluated) { row.result.pass = res.pass_rate_pct; }
+        else { row.notes.push("No point was above the low-dose threshold, so there is no pass rate."); }
+      });
+    }).then(function () {
+      row.status = "done";
+    }, function (e) {
+      row.status = "failed";
+      row.notes.push(e.message);
+    });
+  }
+
+  function csvCell(value) {
+    var text = String(value);
+    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  }
+
+  // The columns of `chromadose batch-qa`'s summary.csv, then the notes.
+  function batchCsv() {
+    var shifted = state.batch.some(function (row) { return row.result && row.result.shift; });
+    var lines = [["film", "max_dose_Gy", "mean_dose_Gy", "gamma_pass_rate_pct"]
+      .concat(shifted ? ["dx_mm", "dy_mm", "angle_deg"] : [], ["notes"])];
+    state.batch.forEach(function (row) {
+      if (row.status !== "done" && row.status !== "failed") { return; }
+      var r = row.result || {};
+      var sh = r.shift;
+      lines.push([
+        row.file.name.replace(/\.tiff?$/i, ""),
+        r.max === undefined ? "" : r.max.toFixed(4),
+        r.mean === undefined ? "" : r.mean.toFixed(4),
+        r.pass === undefined ? "" : r.pass.toFixed(1)
+      ].concat(
+        !shifted ? [] : sh ? [sh.dx_mm.toFixed(2), sh.dy_mm.toFixed(2), sh.angle_deg.toFixed(2)] : ["", "", ""],
+        [(row.status === "failed" ? "Failed: " : "") + row.notes.join(" ")]
+      ));
+    });
+    return lines.map(function (cells) { return cells.map(csvCell).join(","); }).join("\n") + "\n";
+  }
+
+  function initBatch() {
+    dropzone($("#batch-drop"), function (files) {
+      if (state.batchRunning) { return; }
+      files.forEach(function (f) { state.batch.push({ file: f, status: "waiting", result: null, notes: [] }); });
+      renderBatch();
+      refresh();
+    });
+
+    $("#btn-batch-clear").addEventListener("click", function () {
+      state.batch = [];
+      message("batch", "", "");
+      renderBatch();
+      refresh();
+    });
+
+    $("#btn-batch-stop").addEventListener("click", function () {
+      state.batchStop = true;
+      message("batch", "info", "Stopping after this film…");
+    });
+
+    $("#btn-batch-csv").addEventListener("click", function () {
+      download(new Blob([batchCsv()], { type: "text/csv" }), "summary.csv");
+    });
+
+    $("#btn-batch").addEventListener("click", function () {
+      var s;
+      try {
+        s = {
+          solve: solveSettings(),
+          plane: state.refDose ? planeSettings() : null,
+          reference: state.refDose ? null : state.reference,
+          pixel: $("#batch-pixel").value,
+          criteria: criteriaText(),
+          threshold: numberAt("threshold")
+        };
+      } catch (e) { message("batch", "error", e.message + " It is in step 3."); return; }
+
+      var rows = state.batch.slice();
+      rows.forEach(function (row) { row.status = "waiting"; row.result = null; row.notes = []; });
+      state.batchRunning = true;
+      state.batchStop = false;
+      refresh();
+      rows.reduce(function (before, row, i) {
+        return before.then(function () {
+          if (state.batchStop) { return; }
+          message("batch", "info", "Film " + (i + 1) + " of " + rows.length + ": " + row.file.name);
+          return runBatchFilm(row, s).then(renderBatch);
+        });
+      }, Promise.resolve()).then(function () {
+        state.batchRunning = false;
+        var failed = rows.filter(function (row) { return row.status === "failed"; }).length;
+        var left = rows.filter(function (row) { return row.status === "waiting"; }).length;
+        message("batch", failed ? "error" : left ? "info" : "ok",
+          (rows.length - failed - left) + " of " + rows.length + " films done" +
+          (failed ? ", " + failed + " failed" : "") + (left ? ", " + left + " not run" : "") + ".");
+        refresh();
       });
     });
   }
@@ -793,6 +1066,8 @@
     initCompare();
     initSync();
     initExport();
+    initExportPlan();
+    initBatch();
     initPlan();
     loadHealth();
 
