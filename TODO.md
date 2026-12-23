@@ -2,12 +2,12 @@
 
 ## Current state
 
-🟡 **v0.10.0** (CHANGELOG `[0.10.0]`, 2026-12-11; v0.9.1 was the last release recorded here as published on PyPI, 2026-04-11). Strong code quality, 6 solvers, 199 tests, docs deployed. **Not yet v1.0.0** — that release is gated on clinical validation + a peer-reviewed paper. Without those, clinical adoption is blocked.
+🟡 **v0.11.0** (CHANGELOG `[0.11.0]`, on PyPI since 2026-12-22). Strong code quality, 6 solvers, 539 tests, docs deployed. **Not yet v1.0.0** — that release is gated on clinical validation + a peer-reviewed paper. Without those, clinical adoption is blocked.
 
 **What exists (chromadose/src/chromadose/):**
 - 6 dose solvers: `MickeSolver`, `MayerSolver`, `MultigaussianSolver` (MLE), `ANNSolver`, `WeightedSolver`, `SmoothedPerturbationSolver` (`chromadose/src/chromadose/methods/`). `SmoothedPerturbationSolver` is validated in simulation only, not on measured film (CHANGELOG `[0.10.0]`)
 - All fully vectorized (numpy) — Mayer 0.04s, Multigaussian 4.7s per 550x500 image
-- 199 tests collected (`uv run pytest --collect-only -q`) across all methods + gamma analysis + DICOM + calibration + CLI
+- 539 tests collected at v0.11.0 (`uv run pytest --collect-only -q`) across all methods + gamma analysis + DICOM + calibration + CLI
 - DICOM RT Dose import with automatic resampling to film grid
 - DICOM RT Dose export (`save_dicom_dose`, `export-dicom`) and DICOM SR export (`save_dicom_sr`, `export-sr`); conformance gaps tracked in #20
 - `batch-qa` CLI command, IEC 61217 beam geometry (`BeamGeometry`, `plan-geometry`, `--rtplan`), lateral scanner correction (`lateral-fit`; simulation-validated only) (CHANGELOG `[0.10.0]`)
@@ -47,11 +47,11 @@
 | Area | Now | Target |
 |------|-----|--------|
 | Methods | ✅ All 6 implemented (Micke, Mayer, Multigaussian, ANN, Weighted, Smoothed) | + Pre-trained ANN weights, FLASH mode |
-| Tests | ✅ 199 tests | + Clinical validation dataset |
+| Tests | ✅ 539 tests | + Clinical validation dataset |
 | DICOM | ✅ RT Dose import, RT Dose export, DICOM SR export, IEC 61217 geometry (CHANGELOG `[0.10.0]`) | Close RT Dose conformance gaps (#20) |
 | Docs | ✅ Deployed (adjoint-uk.github.io/chromadose) | + Example notebooks |
 | Publication | ❌ None | Peer-reviewed paper in J. Appl. Clin. Med. Phys. |
-| PyPI | ✅ Published v0.9.1 (0.10.0 release to PyPI not verified here) | v1.0.0 after clinical validation |
+| PyPI | ✅ Published v0.11.0 | v1.0.0 after clinical validation |
 | Clinical validation | ❌ None | 10-15 IMRT/VMAT/SRS cases vs TPS |
 | Pre-trained models | ❌ None | ANN weights for EBT3/EBT4 + common scanners |
 | Community | ❌ None | GitHub stars, AAPM forum post, citation |
@@ -103,15 +103,15 @@
 
 ## Immediate next tasks (path to v1.0.0)
 
-1. **Post announcement** — AAPM forum + medical physics Slack + LinkedIn (cheapest open task; v0.9.1 is live on PyPI)
-2. **Contact a proton therapy centre** (IBA connection is a direct in) — propose clinical validation collaboration
+1. **Post announcement** — AAPM forum + medical physics Slack + LinkedIn (cheapest open task; v0.11.0 is live on PyPI)
+2. **Contact a proton therapy centre** — propose clinical validation collaboration
 3. **Write the paper abstract** — stake the claim on open-source Multigaussian
 4. **Run clinical validation study (M3)** — produces the data for the paper
 5. **Submit JACMP paper (M4)** — peer review unblocks v1.0.0 and clinical adoption
 
 ## Notes
 
-- The IBA proton therapy background is a direct path to clinical validation collaboration — proton QA is an ideal use case for Multigaussian accuracy
+- Proton QA is an ideal use case for Multigaussian accuracy, so a proton centre would be a good clinical validation partner
 - OMG Dosimetry author (Cabana, Quebec) is a potential collaborator not competitor — different method focus
 - EBT4 is becoming the new standard (46% better SNR, better lateral response) — worth validating against EBT4 specifically as part of the publication
 - PyPI + validation paper are the two gates to clinical adoption — everything else follows
