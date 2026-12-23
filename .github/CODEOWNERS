@@ -19,8 +19,7 @@ LICENSE.md  @cptfinch
 CODE_OF_CONDUCT  @cptfinch
 CODE_OF_CONDUCT.md  @cptfinch
 
-# Production site, paper, docs site, container builds.
+# Production home page, paper, container builds. The docs pages merge themselves.
 /site/  @cptfinch
-/chromadose/docs/  @cptfinch
 /paper/  @cptfinch
 Dockerfile  @cptfinch
