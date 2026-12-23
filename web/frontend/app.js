@@ -23,6 +23,7 @@
     lastMethod: "",
     gammaDone: false,
     planFile: null,
+    exportPlan: null,   // File: RT Plan whose beam is recorded in the exports
     calLateral: null,   // File: lateral correction JSON for calibration films
     solveLateral: null, // File: lateral correction JSON for the treatment film
     methodInfo: {},     // name -> { label, description, validated }
@@ -689,6 +690,7 @@
       form.append("patient_name", name);
       form.append("patient_id", pid);
       form.append("plan_label", plan);
+      appendBeam(form);
     } else if (kind === "sr") {
       form.append("measured", measured, "measured.npy");
       if (state.reference) { form.append("reference", state.reference, state.reference.name); }
@@ -700,6 +702,7 @@
       form.append("patient_name", name);
       form.append("patient_id", pid);
       form.append("plan_label", plan);
+      appendBeam(form);
     } else {
       form.append("measured", measured, "measured.npy");
       if (state.reference) { form.append("reference", state.reference, state.reference.name); }
@@ -711,6 +714,57 @@
       form.append("pixel_size_mm", numberAt("pixel"));
     }
     return form;
+  }
+
+  // The beam only goes into the DICOM exports; the PDF has no place for it.
+  function appendBeam(form) {
+    if (!state.exportPlan) { return; }
+    form.append("plan", state.exportPlan, "plan.dcm");
+    form.append("beam", $("#x-beam").value);
+  }
+
+  function setExportPlan(file, beams) {
+    state.exportPlan = file;
+    $("#x-rtplan-name").textContent = file ? file.name : "None";
+    $("#x-rtplan-clear").hidden = !file;
+    $("#x-beam-row").hidden = !file;
+    var sel = $("#x-beam");
+    sel.textContent = "";
+    (beams || []).forEach(function (b) {
+      var o = document.createElement("option");
+      // Numbers are unique within a plan; names need not be.
+      o.value = b.beam_number === null ? b.beam_name : String(b.beam_number);
+      o.textContent = (b.beam_name || "Beam " + b.beam_number) + " · gantry " + fmt(b.gantry_angle, 1) +
+        "°, collimator " + fmt(b.collimator_angle, 1) + "°, couch " + fmt(b.couch_angle, 1) + "°";
+      sel.appendChild(o);
+    });
+  }
+
+  function initExportPlan() {
+    var input = $("#x-rtplan");
+    var latest = 0;  // ignore the answer for a plan that has since been replaced or removed
+    input.addEventListener("change", function () {
+      var f = input.files[0];
+      input.value = "";
+      if (!f) { return; }
+      var mine = ++latest;
+      setExportPlan(null);
+      var form = new FormData();
+      form.append("rtplan", f, "plan.dcm");
+      message("export", "info", "Reading plan…");
+      api("/api/plan-geometry", form).then(function (res) {
+        if (mine !== latest) { return; }
+        if (!res.beams.length) { throw new Error("That RT Plan has no treatment beams."); }
+        setExportPlan(f, res.beams);
+        message("export", "", "");
+      }).catch(function (e) {
+        if (mine === latest) { message("export", "error", e.message); }
+      });
+    });
+    $("#x-rtplan-clear").addEventListener("click", function () {
+      latest++;
+      setExportPlan(null);
+    });
   }
 
   var EXPORTS = {
@@ -793,6 +847,7 @@
     initCompare();
     initSync();
     initExport();
+    initExportPlan();
     initPlan();
     loadHealth();
 

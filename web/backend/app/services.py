@@ -410,10 +410,6 @@ def prepare_reference(
 
 def plan_geometry(rtplan: bytes, *, include_setup: bool) -> list[dict[str, Any]]:
     """Read IEC 61217 beam geometry from a DICOM RT Plan."""
-    from chromadose.io.dicom import load_beam_geometry
-
-    with _temp_file(rtplan, ".dcm") as path:
-        beams = load_beam_geometry(path, include_setup=include_setup)
     return [
         {
             "beam_number": b.beam_number,
@@ -424,33 +420,42 @@ def plan_geometry(rtplan: bytes, *, include_setup: bool) -> list[dict[str, Any]]
             "beam_energy_mv": b.beam_energy_mv,
             "ssd_mm": b.ssd_mm,
         }
-        for b in beams
+        for b in _load_beams(rtplan, include_setup=include_setup)
     ]
 
 
-def _select_geometry(rtplan: bytes | None, beam: str):  # type: ignore[no-untyped-def]
-    """Pick the beam geometry to stamp from an RT Plan (first beam if ``beam`` is empty).
-
-    ``beam`` matches a beam name or a beam number. Raises ValueError (HTTP 422) listing
-    the available beam names if it matches nothing, or if the upload is not a DICOM file.
-    """
-    if not rtplan:
-        return None
+def _load_beams(rtplan: bytes, *, include_setup: bool = False) -> Any:
+    """Read the beams of an RT Plan; ValueError (HTTP 422) if it is not a DICOM file."""
     from chromadose.io.dicom import load_beam_geometry
     from pydicom.errors import InvalidDicomError
 
     try:
         with _temp_file(rtplan, ".dcm") as path:
-            beams = load_beam_geometry(path)
+            return load_beam_geometry(path, include_setup=include_setup)
     except InvalidDicomError as exc:
         raise ValueError(f"Invalid RT Plan upload: {exc}") from exc
+
+
+def _select_geometry(rtplan: bytes | None, beam: str):  # type: ignore[no-untyped-def]
+    """Pick the beam geometry to stamp from an RT Plan (first beam if ``beam`` is empty).
+
+    ``beam`` is a beam number or name. Numbers go first: they are unique in a plan,
+    and a beam may be named after another's number. Raises ValueError (HTTP 422) listing
+    the available beam names if it matches nothing, or if the upload is not a DICOM file.
+    """
+    if not rtplan:
+        return None
+    beams = _load_beams(rtplan)
     if not beams:
         raise ValueError("RT Plan has no treatment beams")
     beam = beam.strip()
     if not beam:
         return beams[0]
     for b in beams:
-        if b.beam_name == beam or (b.beam_number is not None and str(b.beam_number) == beam):
+        if b.beam_number is not None and str(b.beam_number) == beam:
+            return b
+    for b in beams:
+        if b.beam_name == beam:
             return b
     names = ", ".join(b.beam_name or f"#{b.beam_number}" for b in beams)
     raise ValueError(f"Unknown beam '{beam}'; available beams: {names}")
