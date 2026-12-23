@@ -5,7 +5,7 @@ is no build step: plain HTML, CSS and one classic script, so it can be served
 as static files and edited directly.
 
 ```
-index.html   the four workflow steps + the RT Plan geometry tool
+index.html   the four workflow steps + the batch QA and RT Plan geometry tools
 styles.css   light/dark themes, responsive down to phone width, system fonts only
 app.js       state, API calls, rendering (no framework, no external requests)
 ```
@@ -19,7 +19,10 @@ app.js       state, API calls, rendering (no framework, no external requests)
 3. **Compare**: gamma analysis against a reference, a DICOM RT Dose or `.npy` (criteria, threshold, pixel size).
 4. **Export & report**: DICOM RT Dose, DICOM Structured Report, or a PDF QA report. With
    an RT Plan, the two DICOM exports record the chosen beam's angles.
-5. **Tool: RT Plan geometry**: IEC 61217 beam angles from a DICOM RT Plan.
+5. **Tool: Batch QA**: steps 2 and 3 for many films, with the calibration, method, reference
+   and gamma settings chosen in those steps. Films run one after the other through the same
+   endpoints; the results download as a `summary.csv` with `chromadose batch-qa`'s columns.
+6. **Tool: RT Plan geometry**: IEC 61217 beam angles from a DICOM RT Plan.
 
 ## Run it
 

@@ -164,6 +164,7 @@ main { min-width: 0; outline: none; }
 /* ---------- cards & forms ---------- */
 
 .card {
+  min-width: 0;  /* a wide table scrolls inside the card, not the page */
   background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow);
 }
@@ -244,15 +245,18 @@ main { min-width: 0; outline: none; }
 
 .chip {
   font-size: 0.72rem; font-weight: 600; padding: 2px 9px; border-radius: 999px;
-  vertical-align: middle; margin-left: 6px; background: var(--surface-2); color: var(--muted);
+  white-space: nowrap; vertical-align: middle; margin-left: 6px; background: var(--surface-2); color: var(--muted);
 }
 .chip.good { background: var(--good-soft); color: var(--good); }
+.chip.bad { background: var(--bad-soft); color: var(--bad); }
 
 /* ---------- tables ---------- */
 
 .table-scroll { overflow-x: auto; }
 .table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 0.9rem; }
 .table.compact { margin-top: 0; }
+#batch-table .chip { margin-left: 0; }
+.batch-notes { color: var(--muted); font-size: .85rem; min-width: 14rem; }
 .table th, .table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .table th { color: var(--muted); font-weight: 600; font-size: 0.8rem; }
 .table td input {
