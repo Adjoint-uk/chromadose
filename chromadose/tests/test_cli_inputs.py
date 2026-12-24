@@ -122,3 +122,38 @@ def test_solve_bad_lateral_file_is_one_line_error(content, tmp_path, capsys) -> 
                       "-o", str(tmp_path / "out.npy")], capsys)
     assert code == 1
     assert err.startswith("Error:") and err.count("\n") == 1 and str(lat) in err
+
+
+@pytest.mark.parametrize("command", ["gamma", "report", "batch-qa", "export-dicom", "export-sr"])
+@pytest.mark.parametrize("value", ["0", "-0.35", "nan", "inf", "wide"])
+def test_pixel_size_must_be_positive(command, value, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    """export-dicom used to write a file with a negative PixelSpacing."""
+    out = tmp_path / "out.dcm"
+    args = {
+        "gamma": ["--measured", "m.npy", "--reference", "r.npy"],
+        "report": ["--measured", "m.npy", "-o", str(out)],
+        "batch-qa": ["film.tif", "--cal", "cal.json"],
+        "export-dicom": ["--dose", "m.npy", "-o", str(out)],
+        "export-sr": ["--measured", "m.npy", "-o", str(out)],
+    }[command]
+    with pytest.raises(SystemExit) as stop:
+        main([command, *args, f"--pixel-size={value}"])
+    assert stop.value.code == 2
+    assert "is not a positive number of mm" in capsys.readouterr().err
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("value", ["-5", "101", "nan"])
+def test_threshold_must_be_a_percentage(value, capsys) -> None:  # type: ignore[no-untyped-def]
+    with pytest.raises(SystemExit) as stop:
+        main(["gamma", "--measured", "m.npy", "--reference", "r.npy", f"--threshold={value}"])
+    assert stop.value.code == 2
+    assert "is not a percentage from 0 to 100" in capsys.readouterr().err
+
+
+def test_batch_qa_missing_calibration_is_one_line_error(tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+    outdir = tmp_path / "out"
+    code = main(["batch-qa", "film.tif", "--cal", str(tmp_path / "nofile.json"), "--outdir", str(outdir)])
+    assert code == 1
+    assert capsys.readouterr().err.strip() == f"Error: {tmp_path / 'nofile.json'} not found"
+    assert not outdir.exists()
