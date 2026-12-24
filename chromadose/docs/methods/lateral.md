@@ -102,23 +102,25 @@ Mean absolute dose error over doses and positions within ±90 mm (worst position
 
 | Solver | Ideal scanner | No correction | Lewis (linear) | PCHIP | Polynomial |
 |---|---|---|---|---|---|
-| Red only | 0.00 | 5.6 / 30 % | 0.23 / 0.6 % | 0.14 / 0.4 % | 0.11 / 0.4 % |
-| Micke | 0.00 | 5.4 / 32 % | 0.23 / 0.9 % | 0.14 / 0.6 % | 0.13 / 0.6 % |
-| Mayer | 0.00 | 33 / 140 % | 2.0 / 6.6 % | 0.53 / 3.2 % | 0.21 / 1.1 % |
-| Multigaussian | 0.00 | 7.6 / 42 % | 0.31 / 0.8 % | 0.17 / 0.5 % | 0.12 / 0.5 % |
+| Red only | 0.00 | 2.3 / 11 % | 0.14 / 0.5 % | 0.14 / 0.5 % | 0.13 / 0.5 % |
+| Micke | 0.00 | 18 / 100 % | 0.89 / 2.8 % | 0.23 / 1.2 % | 0.16 / 0.6 % |
+| Mayer | 0.00 | 8.5 / 37 % | 0.54 / 1.3 % | 0.18 / 0.6 % | 0.15 / 0.6 % |
+| Multigaussian | 0.00 | 5.2 / 24 % | 0.22 / 0.7 % | 0.17 / 0.7 % | 0.14 / 0.7 % |
 
 **With noise** (0.4% independent pixel noise per channel, 1% channel-common thickness variation, commissioning ROI noise $2\times10^{-4}$; patch means of 60 pixels):
 
 | Solver | Ideal scanner | No correction | Lewis (linear) | PCHIP | Polynomial |
 |---|---|---|---|---|---|
-| Red only | 1.5 / 5.9 % | 6.8 / 34 % | 1.4 / 4.8 % | 1.4 / 4.2 % | 1.5 / 4.5 % |
-| Micke | 5.8 / 23 % | 10.3 / 46 % | 4.6 / 25 % | 5.6 / 28 % | 5.6 / 31 % |
-| Mayer | 3.6 / 15 % | 24 / 117 % | 3.9 / 15 % | 3.7 / 13 % | 3.7 / 14 % |
-| Multigaussian | 1.5 / 5.8 % | 8.1 / 41 % | 1.3 / 5.1 % | 1.4 / 5.0 % | 1.5 / 5.3 % |
+| Red only | 0.5 / 2.2 % | 2.6 / 12 % | 0.5 / 2.4 % | 0.5 / 2.2 % | 0.5 / 2.1 % |
+| Micke | 1.0 / 3.8 % | 18 / 93 % | 1.2 / 4.7 % | 0.9 / 5.1 % | 0.9 / 5.2 % |
+| Mayer | 0.7 / 2.4 % | 8.4 / 36 % | 0.9 / 3.4 % | 0.7 / 2.4 % | 0.7 / 2.5 % |
+| Multigaussian | 0.4 / 2.3 % | 2.8 / 17 % | 0.5 / 1.7 % | 0.5 / 1.9 % | 0.5 / 1.7 % |
 
-With correction, every solver is back at its "ideal scanner" floor, the error set by noise and by the solver itself. (The high Micke and Mayer floors are not a lateral effect: both amplify independent channel noise at low dose, which this simulation makes deliberately severe.)
+With correction, every solver's mean error is within 0.3 percentage points of its "ideal scanner" floor, the error set by noise and by the solver itself. (The higher Micke and Mayer floors are not a lateral effect: both amplify independent channel noise at low dose.)
 
-What this shows: the correction removes the artefact to well below 1% within the commissioned range for every solver, even when the true artefact is not of the fitted form. Linear interpolation between positions 30 mm apart leaves a few tenths of a percent where the artefact is curved; PCHIP or polynomial interpolation does better when the positions are sparse. Mayer amplifies any channel inconsistency left over (its linearisation), so it benefits most from a smooth interpolation. 10 mm beyond the commissioned range, where the edge values are held, errors reach 6-8% (60% for Mayer), so commission the full width you will use.
+What this shows: the correction brings the mean systematic error below 1% within the commissioned range for every solver, even when the true artefact is not of the fitted form. Linear interpolation between positions 30 mm apart leaves up to 0.9% on average, and 2.8% at worst, with Micke; PCHIP or polynomial interpolation leaves about 0.2% or less on average and 1.2% at worst. Micke suffers most from the artefact and gains most from a smooth interpolation, because it averages the channels without weighting and blue, which responds least to dose, carries the largest lateral error. 10 mm beyond the commissioned range, where the edge values are held, noise-free errors reach 3% (red only), 5% (Multigaussian), 9% (Mayer) and 22% (Micke), so commission the full width you will use.
+
+These numbers were rerun in December 2026 with response curves fitted to a measured film. The earlier ones used curves in which the green channel got brighter with dose, and wrongly made Mayer the most sensitive solver.
 
 ## Room for later work
 

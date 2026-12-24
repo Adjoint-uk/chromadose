@@ -6,7 +6,7 @@ import time
 import numpy as np
 import pytest
 
-from chromadose.core.types import CalibrationResult, FilmScan, FitParams
+from chromadose.core.types import CalibrationResult, FilmScan
 from chromadose.methods.ann import ANNCalibration, ANNSolver, ANNWeights, _forward, _loss_and_grad, _raw_output
 
 from .conftest import KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE, CALIBRATION_DOSES
@@ -19,9 +19,7 @@ def _make_training_data(n_per_dose: int = 50) -> tuple[np.ndarray, np.ndarray]:
     doses_list = []
 
     for d in np.linspace(0, 9, 20):
-        r = float(KNOWN_RED.pixel(np.array([d]))[0])
-        g = float(KNOWN_GREEN.pixel(np.array([d]))[0])
-        b = float(KNOWN_BLUE.pixel(np.array([d]))[0])
+        r, g, b = (float(c.pixel(np.array([d]))[0]) for c in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE))
 
         noise = rng.normal(0, 0.003, (n_per_dose, 3))
         px = np.array([[r, g, b]]) + noise
@@ -97,7 +95,6 @@ class TestGradient:
         loss, _ = _loss_and_grad(rgb, target, w)
         assert loss == pytest.approx(float(np.mean((_raw_output(rgb, w) - target) ** 2)))
 
-
     def test_a_network_that_reads_zero_everywhere_still_has_a_gradient(self) -> None:
         w = ANNWeights.random_init(n_hidden=5, seed=3)
         w.b3 = np.array([-100.0])
@@ -107,21 +104,13 @@ class TestGradient:
         assert grad[-1] < 0  # raising the output bias lowers the loss
 
 
-# Rational fits to a measured red, green, blue calibration, 0 to 9 Gy (gafchromic2.nb at the repo root).
-_MEASURED_CURVES = (
-    FitParams(r=1.935, s=0.0367, t=2.956),
-    FitParams(r=3.845, s=0.0071, t=5.963),
-    FitParams(r=3.998, s=0.0703, t=10.636),
-)
-
-
 class TestANNCalibration:
     @pytest.mark.parametrize("seed", range(5))
     def test_no_network_reads_zero_at_low_dose(self, seed: int) -> None:
         """Networks of the default size used to read 0 below about 3 Gy on real film curves."""
         rng = np.random.default_rng(42)
         doses = np.repeat(np.linspace(0, 9, 20), 10)
-        pixels = np.stack([c.pixel(doses) for c in _MEASURED_CURVES], axis=1) + rng.normal(0, 0.003, (200, 3))
+        pixels = np.stack([c.pixel(doses) for c in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE)], axis=1) + rng.normal(0, 0.003, (200, 3))
         ann = ANNCalibration(max_iter=300, seed=seed).fit(pixels, doses)
         pixels_norm = (pixels - ann._pixel_mean) / ann._pixel_std
         for w in ann.ensemble:
