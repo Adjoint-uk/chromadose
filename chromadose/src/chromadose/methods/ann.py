@@ -18,8 +18,7 @@ Architecture:
     Hidden: 2 layers of 32 neurons each, ReLU activation
     Output: dose (1 neuron, ReLU to enforce non-negativity)
 
-This implementation uses pure numpy + scipy for zero extra dependencies.
-For production use with larger datasets, consider PyTorch (`chromadose[ann]`).
+This implementation uses pure numpy + scipy, with no extra dependencies and no GPU support.
 """
 
 from __future__ import annotations

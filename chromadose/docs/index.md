@@ -24,14 +24,15 @@ from chromadose.methods import MickeSolver
 
 # Load calibration and film
 cal = cd.Calibration.load("calibration.json")
-film = cd.FilmScan(red=red, green=green, blue=blue)
+film = cd.FilmScan(red=red, green=green, blue=blue, dpi=150)  # your scan resolution
 
 # Convert to dose
 dose_map = MickeSolver().solve(film, cal.result)
 
 # Gamma analysis
 from chromadose.analysis import gamma_2d
-gamma = gamma_2d(reference, dose_map.dose, dose_criteria=3, distance_criteria_mm=3)
+gamma = gamma_2d(reference, dose_map.dose, dose_criteria=3, distance_criteria_mm=3,
+                 pixel_size_mm=film.pixel_size_mm)  # without it, 1 mm is assumed
 print(f"Pass rate: {gamma.pass_rate * 100:.1f}%")
 ```
 
@@ -41,5 +42,7 @@ print(f"Pass rate: {gamma.pass_rate * 100:.1f}%")
 |---|---|---|
 | **Mayer** | 0.04s | Mayer et al., Med. Phys. 2012 |
 | **Micke** | 0.6s | Micke, Lewis, Yu, Med. Phys. 2011 |
+| **Weighted** | 0.5s | [Weighted and smoothed](methods/weighted.md) |
+| **Smoothed perturbation** | 0.9s | [Weighted and smoothed](methods/weighted.md#smoothedperturbationsolver) |
 | **Multigaussian** | 5s | Mendez et al., Phys. Med. Biol. 2018 |
 | **ANN** | ~1s | Chang et al., Phys. Med. Biol. 2025 |

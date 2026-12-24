@@ -4,16 +4,18 @@ chromadose implements six multichannel film dosimetry methods. All share the sam
 
 ## Comparison
 
-| Method | Year | Approach | Speed | Best for |
-|---|---|---|---|---|
-| [Micke](micke.md) | 2011 | Channel-common perturbation (nonuniformity correction) | 0.6s | Reference method, as in FilmQA Pro |
-| [Mayer](mayer.md) | 2012 | Linearised Micke, analytical | 0.04s | Speed-critical applications |
-| [Weighted](weighted.md) | 2014 | Noise-weighted joint fit (Méndez 2014 with a free or normal perturbation) | 0.5s | Lower noise than Micke, same correction |
-| [Smoothed perturbation](weighted.md#smoothedperturbationsolver) | — | Weighted fit with the perturbation map smoothed spatially | 0.9s | Lowest noise in simulation; not yet validated on film |
-| [Multigaussian](multigaussian.md) | 2018 | Maximum likelihood (MLE) | 5s | Research; needs per-pixel ROI samples |
-| [ANN](ann.md) | 2025 | Neural network | ~1s | Batch-independent calibration |
+| Method | Year | Approach | Speed | Error on a known dose | Best for |
+|---|---|---|---|---|---|
+| [Micke](micke.md) | 2011 | Channel-common perturbation (nonuniformity correction) | 0.6s | -1.6 % (-2.4 to -0.7) | Reference method, as in FilmQA Pro |
+| [Mayer](mayer.md) | 2012 | Linearised Micke, analytical | 0.04s | -0.4 % (-1.4 to +0.7) | Speed-critical applications |
+| [Weighted](weighted.md) | 2014 | Noise-weighted joint fit (Méndez 2014 with a free or normal perturbation) | 0.5s | -1.2 % (-2.1 to 0.0) | Lower noise than Micke, same correction |
+| [Smoothed perturbation](weighted.md#smoothedperturbationsolver) | — | Weighted fit with the perturbation map smoothed spatially | 0.9s | -1.2 % (-2.1 to 0.0) | Lowest noise in simulation; checked on one film only |
+| [Multigaussian](multigaussian.md) | 2018 | Maximum likelihood (MLE) | 5s | +0.9 % (-0.4 to +2.8) | Research; needs per-pixel ROI samples |
+| [ANN](ann.md) | 2025 | Neural network | ~1s | **+8.6 %** (+6.1 to +11.5) | Research with many calibration doses; reads high with few |
 
 *Times measured on a 550x500 pixel film image.*
+
+**Where the error column comes from.** One scanned sample film with a strip given 3.13 Gy that was not used in the calibration. The calibration had four doses (0, 0.692, 1.383 and 3.688 Gy). The first figure uses the whole strip; the range is for nine choices of a smaller area. That range is as wide as the differences between the first five methods, so **this film does not rank them**. It does show that the neural network should not be used with so few calibration doses. This is a check on one film, not a validation: method, limits and the comparison with a treatment plan are in [the benchmark notes](https://github.com/Adjoint-uk/chromadose/blob/main/chromadose/benchmarks/measured_film.md).
 
 ## Unified API
 

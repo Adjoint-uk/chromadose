@@ -86,6 +86,7 @@ generate_report(
 ```bash
 chromadose calibrate --films cal*.tif --doses 0 0.5 1 2 4 7 9 -o cal.json
 chromadose solve --film treatment.tif --cal cal.json --method micke -o dose.npy
-chromadose gamma --measured dose.npy --reference tps.npy --criteria 3/3
-chromadose report --measured dose.npy --reference tps.npy -o report.pdf
+# A .npy file has no scale: give the film's pixel size, 25.4 / scan DPI (here 150 dpi)
+chromadose gamma --measured dose.npy --reference tps.npy --criteria 3/3 --pixel-size 0.1693
+chromadose report --measured dose.npy --reference tps.npy --pixel-size 0.1693 -o report.pdf
 ```

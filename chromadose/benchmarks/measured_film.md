@@ -1,7 +1,7 @@
 # Dose solvers on one measured film
 
 First check of the solvers on a real scanned film instead of simulated ones. Reproduce with
-`uv run python benchmarks/measured_film.py` from the `chromadose/` folder (about half a minute).
+`uv run python benchmarks/measured_film.py` from the `chromadose/` folder (about four minutes on four cores).
 
 **This is one sample film, not a validation.** See the limits below before quoting any number.
 
@@ -45,15 +45,17 @@ Absolute dose on a 1 mm grid, global gamma, points above 10 % of the plan maximu
 
 | Method | High-dose difference | 3 %/3 mm | 3 %/2 mm | 2 %/2 mm |
 |---|---|---|---|---|
-| Micke | -3.6 % | 91.4 % | 83.8 % | 68.4 % |
-| Mayer | -1.9 % | 99.6 % | 98.8 % | 93.8 % |
-| Weighted | -3.2 % | 97.2 % | 94.3 % | 84.5 % |
-| Smoothed | -3.2 % | 97.1 % | 94.1 % | 84.0 % |
-| Multigaussian | -1.5 % | 99.5 % | 98.7 % | 94.7 % |
-| ANN | +1.6 % | 81.4 % | 65.8 % | 55.8 % |
+| Micke | -3.6 % | 91.8 % | 85.2 % | 71.8 % |
+| Mayer | -1.9 % | 99.7 % | 99.1 % | 95.0 % |
+| Weighted | -3.2 % | 97.3 % | 94.9 % | 86.4 % |
+| Smoothed | -3.2 % | 97.2 % | 94.6 % | 86.0 % |
+| Multigaussian | -1.5 % | 99.6 % | 99.0 % | 95.8 % |
+| ANN | +1.6 % | 85.1 % | 72.4 % | 65.8 % |
 
 The high-dose difference is the mean film dose over the mean plan dose where the plan is above 80 % of its maximum.
-Without alignment the 3 %/3 mm rate is 35 to 37 % for every method.
+The rates were updated on 24 Dec 2026 for the gamma
+calculation of 0.11.0, which interpolates between pixels; the first run gave up to 10 points less at 2 %/2 mm.
+Without alignment the 3 %/3 mm rate is 36 to 39 % for every method.
 
 ## What it shows
 
