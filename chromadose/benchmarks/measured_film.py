@@ -1,6 +1,6 @@
 """Check every dose solver on one real scanned film, and compare it with its treatment plan.
 
-Run from the ``chromadose/`` folder (about half a minute)::
+Run from the ``chromadose/`` folder (about four minutes on four cores)::
 
     uv run python benchmarks/measured_film.py
 

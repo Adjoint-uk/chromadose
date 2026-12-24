@@ -12,9 +12,6 @@ pip install chromadose
 # DICOM RT Dose import (requires pydicom)
 pip install chromadose[dicom]
 
-# PyTorch GPU acceleration for neural network method
-pip install chromadose[ann-gpu]
-
 # Development tools (pytest, mypy, ruff)
 pip install chromadose[dev]
 ```
@@ -39,7 +36,7 @@ pip install -e ".[dev]"
 
 ```python
 import chromadose
-print(chromadose.__version__)  # 1.0.0
+print(chromadose.__version__)
 ```
 
 Or from the command line:

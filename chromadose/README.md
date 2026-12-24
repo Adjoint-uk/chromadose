@@ -25,6 +25,8 @@ Modern multichannel radiochromic film dosimetry in Python.
 |---|---|---|
 | **Micke** | Micke, Lewis, Yu (2011) | Channel-common perturbation removed per pixel (nonuniformity correction) |
 | **Mayer** | Mayer et al. (2012) | Linearised, analytical form of the same correction |
+| **Weighted** | Mendez (2014) | Noise-weighted fit of dose and perturbation |
+| **Smoothed** | [Docs](https://chromadose.adjoint.uk/docs/methods/weighted/) | Weighted fit with the perturbation map smoothed spatially |
 | **Multigaussian** | Mendez et al. (2018) | MLE on multivariate Gaussian N(mu(D), Sigma(D)) |
 | **ANN** | Chang et al. (2025) | Neural network with ensemble uncertainty |
 
@@ -101,13 +103,12 @@ pip install chromadose
 Optional extras:
 ```bash
 pip install chromadose[dicom]    # DICOM RT Dose import
-pip install chromadose[ann-gpu]  # PyTorch GPU acceleration for ANN
 pip install chromadose[dev]      # Development tools
 ```
 
 ## Features
 
-- **4 dosimetry methods** with a unified API
+- **6 dosimetry methods** with a unified API
 - **Uncertainty estimation** built into every method: pixel noise, channel disagreement or ensemble spread, depending on the method. Calibration error is not included
 - **2D gamma analysis** (Low 1998) with global/local dose criteria
 - **Dose profiles** — row, column, or arbitrary line extraction
@@ -118,7 +119,7 @@ pip install chromadose[dev]      # Development tools
 - **Lateral scanner response correction** (Lewis & Chan 2015), per channel, for every method
 - **6-channel Multigaussian** — uses pre-irradiation scans for improved accuracy
 - **Fully vectorized** — no per-pixel Python loops
-- **Pure Python** — numpy + scipy only (torch optional for GPU)
+- **Pure Python** — numpy and scipy do the maths; no GPU or PyTorch needed
 
 ## Performance
 

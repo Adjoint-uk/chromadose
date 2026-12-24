@@ -3,6 +3,9 @@
 !!! info "Reference"
     Chang L-Y, et al. "GANN: a generalized artificial neural network for multichannel radiochromic film dosimetry." *Phys. Med. Biol.* 2025.
 
+!!! warning "Needs many calibration doses"
+    On [one measured film](overview.md#comparison) calibrated with four doses, this method read a known 3.13 Gy strip 8.6 % high, while the other methods were within 2 %. With few doses nothing holds the network to a sensible curve between them, and its stated uncertainty did not cover the error.
+
 ## Theory
 
 A feedforward neural network that learns the nonlinear mapping from RGB pixel values to dose directly from calibration data. Key advantages:
@@ -36,7 +39,7 @@ dose_map = solver.solve(film, calibration)
 
 ## Implementation Details
 
-- Pure numpy/scipy — **no PyTorch dependency** for the core implementation
+- Pure numpy/scipy: no PyTorch and no GPU support
 - L-BFGS-B optimization with He initialization
 - Bootstrap sampling for ensemble diversity
 - Uncertainty from standard deviation across ensemble members
