@@ -1,0 +1,11 @@
+# Only the web image is built from the repo root; it needs chromadose/ and web/.
+# Without this, local virtualenvs and caches would be copied into the image.
+*
+!chromadose
+!web
+**/.venv
+**/__pycache__
+**/.*_cache
+**/dist
+**/build
+**/*.egg-info

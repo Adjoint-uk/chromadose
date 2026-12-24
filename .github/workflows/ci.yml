@@ -109,3 +109,25 @@ jobs:
 
       - name: Test (pytest)
         run: uv run pytest -v
+
+  web-image:
+    name: Web Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build -f web/backend/Dockerfile -t chromadose-web .
+
+      - name: Start container
+        run: docker run -d --name web -p 8000:8000 chromadose-web
+
+      - name: Check the API and the UI respond
+        run: |
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8000/api/health
+          curl -fsS http://localhost:8000/ | grep -i '<title>'
+
+      - name: Show container logs
+        if: failure()
+        run: docker logs web

@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `export-dicom --beam` and `export-sr --beam` choose a beam of `--rtplan` by number or name. Before, the first beam was always taken.
 
 ### Changed
+- Web app Docker image: runs as an unprivileged user and has a health check. CI builds the image, starts it and checks that the API and the UI respond (#24).
 - **RT Dose files only hold what the DICOM standard defines for them** (#20). `save_dicom_dose` no longer writes `GantryAngle`, `BeamLimitingDeviceAngle`, `PatientSupportAngle`, `BeamName` or `RTPlanLabel`. A dose of one beam has `DoseSummationType` `BEAM` and names the beam and its fraction group in `ReferencedRTPlanSequence`; the angles are in that plan and in the Structured Report. The plan label is in `DoseComment`. `export-dicom --rtplan` without `--beam` refers to the whole plan. Older files still load with their label. The Structured Report keeps the label in its content and no longer repeats it in `RTPlanLabel`.
 
 ### Fixed
