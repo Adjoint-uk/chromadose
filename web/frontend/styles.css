@@ -115,6 +115,10 @@ code { font: 0.9em var(--mono); background: var(--surface-2); padding: 1px 5px; 
 .banner strong { font-weight: 650; }
 .banner.privacy { background: var(--bad-soft); color: var(--bad); }
 
+.foot details { margin: 8px auto 0; max-width: 70ch; }
+.foot summary { cursor: pointer; }
+.foot details p { margin: 6px 0; }
+
 details.lateral { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
 details.lateral summary { cursor: pointer; font-size: 0.9rem; color: var(--muted); }
 details.lateral[open] summary { color: var(--text); margin-bottom: 4px; }
