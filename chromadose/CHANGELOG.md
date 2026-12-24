@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `benchmarks/multilot_simulator.py` and `benchmarks/calibration_design.py`: simulated calibrations of many film lots, and a study of how few films a new lot needs when past lots are used. Results and limits are in `benchmarks/calibration_design.md`. Simulation only; the package is unchanged.
 - Web app: a Batch QA tool runs many films with one calibration, method, reference and set of gamma criteria, shows a table of doses and pass rates, and downloads it as `summary.csv`. A film that fails is reported and the rest go on, as in `chromadose batch-qa` (#26).
 - Web app: choose an RT Plan, and the whole plan or one beam of it, on the export page. The RT Dose refers to them and the Structured Report lists the beam's gantry, collimator and couch angles (#26).
 - `py.typed`: an installed wheel now carries the package's type information, so mypy and editors type-check code that imports `chromadose` (#23).
