@@ -66,3 +66,7 @@ uv run pytest -q
 docker build -f web/backend/Dockerfile -t chromadose-web .   # build from repo root
 docker run -p 8000:8000 chromadose-web
 ```
+
+The container runs as an unprivileged user (uid 1000) and reports its health
+from `/api/health`. CI builds the image and checks that it starts on every pull
+request.

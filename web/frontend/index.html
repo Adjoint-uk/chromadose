@@ -419,6 +419,14 @@
 
   <footer class="foot">
     chromadose web · research use only · no patient-identifiable data · uploads are processed on the server and deleted afterwards
+    <details id="data-handling">
+      <summary>How your data is handled</summary>
+      <p>Upload anonymised data only. The app has no login of its own, so anyone who can reach this address can use it.</p>
+      <p>Files you upload are sent to the server, used for the calculation you asked for, and deleted when it finishes. The app has no database, keeps no copy of your files or results, and stores nothing in your browser.</p>
+      <p>The server log records the network address, time and page of each request, not file names, file contents or case IDs.</p>
+      <p>On chromadose-app.adjoint.uk, traffic also passes through Cloudflare, which handles the encrypted connection.</p>
+      <p>To work with data that must stay inside your organisation, run your own copy: see <code>web/README.md</code> in the chromadose repository.</p>
+    </details>
   </footer>
 
   <script src="app.js" defer></script>
