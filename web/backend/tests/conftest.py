@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 from app.main import create_app
 
 # Realistic EBT3 rational-function parameters: pixel(D) = (r + s*D) / (t + D).
-_RED = FitParams(r=0.655, s=0.037, t=2.956)
-_GREEN = FitParams(r=0.448, s=0.070, t=10.636)
-_BLUE = FitParams(r=0.402, s=0.007, t=5.963)
+_RED = FitParams(r=1.935, s=0.0367, t=2.956)
+_GREEN = FitParams(r=3.845, s=0.0071, t=5.963)
+_BLUE = FitParams(r=3.998, s=0.0703, t=10.636)
 
 HAS_PYDICOM = importlib.util.find_spec("pydicom") is not None
 

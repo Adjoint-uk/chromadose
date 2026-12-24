@@ -6,11 +6,11 @@ import pytest
 from chromadose.core.types import CalibrationData, FitParams, CalibrationResult, FilmScan
 
 
-# Realistic rational function parameters (typical EBT3 film)
+# Rational fits to a measured EBT3-type calibration, 0 to 9 Gy (gafchromic2.nb at the repo root)
 # pixel(D) = (r + s*D) / (t + D)
-KNOWN_RED = FitParams(r=0.655, s=0.037, t=2.956)
-KNOWN_GREEN = FitParams(r=0.448, s=0.070, t=10.636)
-KNOWN_BLUE = FitParams(r=0.402, s=0.007, t=5.963)
+KNOWN_RED = FitParams(r=1.935, s=0.0367, t=2.956)
+KNOWN_GREEN = FitParams(r=3.845, s=0.0071, t=5.963)
+KNOWN_BLUE = FitParams(r=3.998, s=0.0703, t=10.636)
 
 CALIBRATION_DOSES = np.array([0.0, 0.5, 1.0, 2.0, 4.0, 7.0, 9.0])
 

@@ -37,11 +37,11 @@ from chromadose.methods import MayerSolver, MickeSolver, MultigaussianCalibratio
 
 RNG = np.random.default_rng(20261211)
 
-# EBT3-like centre response (same as the test suite).
+# Centre response: rational fits to a measured calibration, 0 to 9 Gy (same as the test suite).
 CENTRE = (
-    FitParams(r=0.655, s=0.037, t=2.956),
-    FitParams(r=0.448, s=0.070, t=10.636),
-    FitParams(r=0.402, s=0.007, t=5.963),
+    FitParams(r=1.935, s=0.0367, t=2.956),
+    FitParams(r=3.845, s=0.0071, t=5.963),
+    FitParams(r=3.998, s=0.0703, t=10.636),
 )
 ALPHA = np.array([0.002, 0.004, 0.008])  # OD offset at 100 mm, unexposed
 BETA = np.array([0.020, 0.045, 0.090])  # relative OD change at 100 mm

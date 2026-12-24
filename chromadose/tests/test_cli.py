@@ -18,13 +18,13 @@ from chromadose.core.types import FitParams
 # Realistic EBT3 rational-function parameters: pixel(D) = (r + s*D) / (t + D)
 
 
-_RED = FitParams(r=0.655, s=0.037, t=2.956)
+_RED = FitParams(r=1.935, s=0.0367, t=2.956)
 
 
-_GREEN = FitParams(r=0.448, s=0.070, t=10.636)
+_GREEN = FitParams(r=3.845, s=0.0071, t=5.963)
 
 
-_BLUE = FitParams(r=0.402, s=0.007, t=5.963)
+_BLUE = FitParams(r=3.998, s=0.0703, t=10.636)
 
 
 def _write_synthetic_film(path: Path, doses: np.ndarray) -> None:
