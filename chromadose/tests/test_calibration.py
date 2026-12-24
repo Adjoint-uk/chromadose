@@ -180,3 +180,11 @@ class TestFilmMustDarken:
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
             self._calibrate(self.DOSES, blue=np.array([0.360, 0.361, 0.35, 0.33]))
+
+
+def test_shared_test_curves_look_like_film() -> None:
+    """Every channel of the shared fixtures darkens with dose and starts between 0.3 and 0.7."""
+    doses = np.linspace(0, 10, 21)
+    for curve in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE):
+        assert np.all(np.diff(curve.pixel(doses)) < 0)
+        assert 0.3 < float(curve.pixel(np.array(0.0))) < 0.7

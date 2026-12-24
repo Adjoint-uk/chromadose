@@ -49,7 +49,7 @@ class Calibration:
         ... )
         >>> cal = Calibration(cal_data)
         >>> cal.result.red  # FitParams for red channel
-        FitParams(r=0.655, s=0.037, t=2.956)
+        FitParams(r=1.935, s=0.0367, t=2.956)
     """
 
     def __init__(self, cal_data: CalibrationData) -> None:
