@@ -479,6 +479,13 @@ class TestDicomDoseConformance:
             save_dicom_dose(dose, tmp_path / "bad.dcm")
         assert not (tmp_path / "bad.dcm").exists()
 
+    @pytest.mark.parametrize("spacing", [(-0.35, 0.35), (0.35, 0.0), (float("nan"), 0.35)])
+    def test_bad_pixel_spacing_is_refused(self, spacing, tmp_path):
+        path = tmp_path / "dose.dcm"
+        with pytest.raises(ValueError, match="pixel_spacing_mm"):
+            save_dicom_dose(np.ones((3, 4)), path, pixel_spacing_mm=spacing)
+        assert not path.exists()
+
     def test_non_ascii_patient_name_roundtrip(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         import pydicom
 

@@ -347,7 +347,8 @@ def save_dicom_dose(
 
     Raises:
         ImportError: If pydicom is not installed.
-        ValueError: If the dose array is not 2D or 3D, or contains NaN or infinite values.
+        ValueError: If the dose array is not 2D or 3D, or contains NaN or infinite values,
+            or if a pixel spacing is not positive.
     """
     try:
         import pydicom
@@ -367,6 +368,9 @@ def save_dicom_dose(
 
     if not np.all(np.isfinite(dose_arr)):
         raise ValueError("dose contains NaN or infinite values, which RT Dose cannot store")
+
+    if not all(np.isfinite(mm) and mm > 0 for mm in pixel_spacing_mm):
+        raise ValueError(f"pixel_spacing_mm must be two positive finite numbers, got {pixel_spacing_mm}")
 
     n_slices, rows, cols = dose_arr.shape
 

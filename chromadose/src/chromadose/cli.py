@@ -66,6 +66,17 @@ def _positive_mm(value: str) -> float:
     return number
 
 
+def _percent(value: str) -> float:
+    """argparse type: a percentage from 0 to 100."""
+    try:
+        number = float(value)
+    except ValueError:
+        number = math.nan
+    if not 0 <= number <= 100:
+        raise argparse.ArgumentTypeError(f"{value!r} is not a percentage from 0 to 100")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
     """Main CLI entry point."""
     parser = argparse.ArgumentParser(
@@ -106,9 +117,9 @@ def main(argv: list[str] | None = None) -> int:
     gamma_parser.add_argument("--measured", required=True, help="Measured dose (.npy)")
     gamma_parser.add_argument("--reference", required=True, help="Reference dose (.npy)")
     gamma_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
-    gamma_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    gamma_parser.add_argument("--threshold", type=_percent, default=10.0, help="Dose threshold (%%)")
     gamma_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
-    gamma_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
+    gamma_parser.add_argument("--pixel-size", type=_positive_mm, default=None, help=_PIXEL_SIZE_HELP)
     gamma_parser.add_argument("--align-mm", type=_positive_mm, default=None, metavar="MAX", help=_ALIGN_HELP)
     gamma_parser.add_argument("--save-reference", metavar="FILE",
                               help="Save the reference as compared (.npy), after --align-mm, for "
@@ -120,10 +131,10 @@ def main(argv: list[str] | None = None) -> int:
     report_parser.add_argument("--measured", required=True, help="Measured dose (.npy)")
     report_parser.add_argument("--reference", help="Reference dose (.npy); enables the gamma page")
     report_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
-    report_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    report_parser.add_argument("--threshold", type=_percent, default=10.0, help="Dose threshold (%%)")
     report_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
     report_parser.add_argument("--cal", help="Calibration JSON for per-channel info")
-    report_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
+    report_parser.add_argument("--pixel-size", type=_positive_mm, default=None, help=_PIXEL_SIZE_HELP)
     report_parser.add_argument("--method", default="micke", help="Method name for the report")
     report_parser.add_argument("--title", default="Film Dosimetry QA Report", help="Report title")
     report_parser.add_argument("--patient", default="", help="Patient ID")
@@ -141,9 +152,9 @@ def main(argv: list[str] | None = None) -> int:
                               help="Dose solving method")
     batch_parser.add_argument("--ref", help="Shared reference dose (.npy or DICOM RT Dose)")
     batch_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm) for gamma, e.g. '3/3'")
-    batch_parser.add_argument("--threshold", type=float, default=10.0, help="Gamma dose threshold (%%)")
+    batch_parser.add_argument("--threshold", type=_percent, default=10.0, help="Gamma dose threshold (%%)")
     batch_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
-    batch_parser.add_argument("--pixel-size", type=float, default=None,
+    batch_parser.add_argument("--pixel-size", type=_positive_mm, default=None,
                               help="Film pixel size in mm (used for gamma and DICOM resampling). "
                                    "Default: derived from each film's TIFF resolution")
     batch_parser.add_argument("--ref-plane", choices=["axial", "coronal", "sagittal"], default=None,
@@ -189,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         "export-dicom", help="Export a dose map (.npy) to a DICOM RT Dose file"
     )
     export_parser.add_argument("--dose", required=True, help="Dose map (.npy), in Gy")
-    export_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
+    export_parser.add_argument("--pixel-size", type=_positive_mm, default=None, help=_PIXEL_SIZE_HELP)
     export_parser.add_argument("--patient", default="", help="Patient name")
     export_parser.add_argument("--patient-id", default="", help="Patient ID")
     export_parser.add_argument("--plan", default="", help="RT Plan label")
@@ -206,9 +217,9 @@ def main(argv: list[str] | None = None) -> int:
     sr_parser.add_argument("--measured", required=True, help="Measured dose (.npy)")
     sr_parser.add_argument("--reference", help="Reference dose (.npy); enables gamma section")
     sr_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
-    sr_parser.add_argument("--threshold", type=float, default=10.0, help="Dose threshold (%%)")
+    sr_parser.add_argument("--threshold", type=_percent, default=10.0, help="Dose threshold (%%)")
     sr_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
-    sr_parser.add_argument("--pixel-size", type=float, default=None, help=_PIXEL_SIZE_HELP)
+    sr_parser.add_argument("--pixel-size", type=_positive_mm, default=None, help=_PIXEL_SIZE_HELP)
     sr_parser.add_argument("--method", default="", help="Dosimetry method name")
     sr_parser.add_argument("--film-type", default="", help="Film model, e.g. EBT3")
     sr_parser.add_argument("--patient", default="", help="Patient name")
@@ -767,7 +778,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
 
     dose_crit, dta_crit = args.dose_crit, args.dta_crit
 
-    if _missing_input(*_lateral_paths(args)):
+    if _missing_input(args.cal, *_lateral_paths(args)):
         return 1
 
     # Outputs are named after the film's file name, so two films with one name would overwrite each other.
