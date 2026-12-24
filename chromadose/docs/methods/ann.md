@@ -4,7 +4,7 @@
     Chang L-Y, et al. "GANN: a generalized artificial neural network for multichannel radiochromic film dosimetry." *Phys. Med. Biol.* 2025.
 
 !!! warning "Needs many calibration doses"
-    On [one measured film](overview.md#comparison) calibrated with four doses, this method read a known 3.13 Gy strip 8.6 % high, while the other methods were within 2 %. With few doses nothing holds the network to a sensible curve between them, and its stated uncertainty did not cover the error.
+    On [one measured film](overview.md#comparison) calibrated with four doses, this method read a known 3.13 Gy strip 7.4 % high, while the other methods were within 2 %. With few doses nothing holds the network to a sensible curve between them, and its stated uncertainty did not cover the error.
 
 ## Theory
 
@@ -20,8 +20,10 @@ A feedforward neural network that learns the nonlinear mapping from RGB pixel va
 Input: [R, G, B] (3 neurons)
   → Hidden 1: 32 neurons, ReLU
   → Hidden 2: 32 neurons, ReLU
-  → Output: dose (1 neuron, ReLU)
+  → Output: dose (1 neuron, linear)
 ```
+
+A negative output is set to 0 Gy when predicting, but not while training. Up to version 0.11.0 it was also set to 0 while training. A network that read zero for a calibration dose then could not learn from it, and some networks stayed at zero over part of the dose range, so the method could read low doses too low. Refit calibrations made with those versions.
 
 ## Usage
 

@@ -11,7 +11,7 @@ chromadose implements six multichannel film dosimetry methods. All share the sam
 | [Weighted](weighted.md) | 2014 | Noise-weighted joint fit (Méndez 2014 with a free or normal perturbation) | 0.5s | -1.2 % (-2.1 to 0.0) | Lower noise than Micke, same correction |
 | [Smoothed perturbation](weighted.md#smoothedperturbationsolver) | — | Weighted fit with the perturbation map smoothed spatially | 0.9s | -1.2 % (-2.1 to 0.0) | Lowest noise in simulation; checked on one film only |
 | [Multigaussian](multigaussian.md) | 2018 | Maximum likelihood (MLE) | 5s | +0.9 % (-0.4 to +2.8) | Research; needs per-pixel ROI samples |
-| [ANN](ann.md) | 2025 | Neural network | ~1s | **+8.6 %** (+6.1 to +11.5) | Research with many calibration doses; reads high with few |
+| [ANN](ann.md) | 2025 | Neural network | ~1s | **+7.4 %** (+5.2 to +10.2) | Research with many calibration doses; reads high with few |
 
 *Times measured on a 550x500 pixel film image.*
 

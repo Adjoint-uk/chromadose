@@ -16,7 +16,7 @@ RGB pixel values directly to dose. Key advantages:
 Architecture:
     Input:  [R, G, B] pixel values (3 neurons)
     Hidden: 2 layers of 32 neurons each, ReLU activation
-    Output: dose (1 neuron, ReLU to enforce non-negativity)
+    Output: dose (1 neuron, linear while training; negative doses are set to 0 when predicting)
 
 This implementation uses pure numpy + scipy, with no extra dependencies and no GPU support.
 """
@@ -136,10 +136,14 @@ def _forward(rgb: NDArray[np.floating], weights: ANNWeights) -> NDArray[np.float
     Returns:
         (N,) predicted dose values.
     """
+    return _relu(_raw_output(rgb, weights))  # Non-negative dose
+
+
+def _raw_output(rgb: NDArray[np.floating], weights: ANNWeights) -> NDArray[np.floating]:
+    """Output of the last layer before negative doses are set to 0, shape (N,)."""
     h1 = _relu(rgb @ weights.W1 + weights.b1)       # (N, n_hidden)
     h2 = _relu(h1 @ weights.W2 + weights.b2)        # (N, n_hidden)
-    out = (h2 @ weights.W3 + weights.b3).ravel()     # (N,)
-    return _relu(out)  # Non-negative dose
+    return (h2 @ weights.W3 + weights.b3).ravel()
 
 
 def _is_constant(weights: ANNWeights) -> bool:
@@ -152,7 +156,11 @@ def _is_constant(weights: ANNWeights) -> bool:
 def _loss_and_grad(
     rgb: NDArray[np.floating], target: NDArray[np.floating], weights: ANNWeights
 ) -> tuple[float, NDArray[np.floating]]:
-    """Mean squared error of :func:`_forward` and its gradient by backpropagation.
+    """Mean squared error of :func:`_raw_output` and its gradient by backpropagation.
+
+    The error is taken before negative outputs are set to 0. With the clipped
+    output, a point that falls below 0 has no gradient, so a network could
+    read zero over a whole range of doses and never recover.
 
     Parameters:
         rgb: (N, 3) normalised pixel values.
@@ -167,10 +175,9 @@ def _loss_and_grad(
     h1 = _relu(z1)
     z2 = h1 @ weights.W2 + weights.b2
     h2 = _relu(z2)
-    out = (h2 @ weights.W3 + weights.b3).ravel()
-    residual = _relu(out) - target
+    residual = (h2 @ weights.W3 + weights.b3).ravel() - target
 
-    d_out = (2.0 / len(target) * residual * (out > 0))[:, None]  # (N, 1)
+    d_out = (2.0 / len(target) * residual)[:, None]              # (N, 1)
     d2 = (d_out @ weights.W3.T) * (z2 > 0)                        # (N, n_hidden)
     d1 = (d2 @ weights.W2.T) * (z1 > 0)                           # (N, n_hidden)
     grad = ANNWeights(
@@ -268,10 +275,9 @@ class ANNCalibration:
     ) -> ANNWeights:
         """Train one network, starting again if it learns nothing.
 
-        If the output ReLU is closed for every point, the gradient is zero and
-        the network predicts zero dose for good. Starting the output bias at
-        the mean dose keeps it open. As a check on the result, a network that
-        fits no better than a constant is retrained from another start.
+        The output bias starts at the mean dose. A network whose hidden units
+        all close learns only a constant; one that fits no better than a
+        constant is retrained from another start.
 
         Raises:
             ValueError: If no start gives a network better than a constant.
