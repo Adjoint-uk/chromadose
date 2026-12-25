@@ -119,8 +119,8 @@ class TestCLI:
             assert "invalid --criteria" in capsys.readouterr().err
 
     @pytest.mark.parametrize("criteria", ["3/3", "2/2/10"])
-    def test_gamma_accepts_valid_criteria(self, criteria: str) -> None:
-        """D/DTA and D/DTA/threshold both run; the third field is ignored as before."""
+    def test_gamma_accepts_valid_criteria(self, criteria: str, capsys) -> None:  # type: ignore[no-untyped-def]
+        """D/DTA and D/DTA/threshold both run; the third field is ignored, and that is said."""
         with tempfile.TemporaryDirectory() as tmpdir:
             ref_path = str(Path(tmpdir) / "ref.npy")
             meas_path = str(Path(tmpdir) / "meas.npy")
@@ -129,6 +129,7 @@ class TestCLI:
 
             result = main(["gamma", "--measured", meas_path, "--reference", ref_path, "--criteria", criteria])
             assert result == 0
+            assert ("third part of --criteria" in capsys.readouterr().err) == (criteria == "2/2/10")
 
     def test_batch_qa_without_reference(self) -> None:
         """batch-qa should solve every film and write per-film dose + summary."""
@@ -154,6 +155,23 @@ class TestCLI:
             # Recovered dose should be close to the encoded dose grid.
             recovered = np.load(outdir / "film0_dose.npy")
             assert np.allclose(recovered, doses, atol=0.1)
+
+    @pytest.mark.parametrize("command", ["solve", "batch-qa"])
+    def test_film_darker_than_the_calibration_is_reported(self, command, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+        """A film given 40 Gy reads 13.5 Gy with a 9 Gy calibration; the user must be told."""
+        _write_calibration(tmp_path / "cal.json")
+        doses = np.full((10, 10), 3.0)
+        doses[:2] = 40.0
+        _write_synthetic_film(tmp_path / "film.tif", doses)
+        _write_synthetic_film(tmp_path / "ok.tif", np.full((10, 10), 3.0))
+        for name, warned in (("film", True), ("ok", False)):
+            film = str(tmp_path / f"{name}.tif")
+            solve = ["--film", film, "-o", str(tmp_path / "d.npy")]
+            argv = solve if command == "solve" else [film, "--outdir", str(tmp_path)]
+            assert main([command, *argv, "--cal", str(tmp_path / "cal.json")]) == 0
+            err = capsys.readouterr().err
+            assert ("film.tif: 20.0 % of the film reads more than 1 % above the highest calibration dose, 9 Gy" in err) == warned
+            assert ("up to 13.50 Gy" in err) == warned
 
     def test_batch_qa_with_npy_reference(self) -> None:
         """batch-qa with a reference should run gamma and record the pass rate."""
