@@ -31,6 +31,7 @@ from numpy.typing import NDArray
 from chromadose import __version__
 
 if TYPE_CHECKING:
+    from chromadose.analysis.gamma import GammaResult
     from chromadose.analysis.registration import RegistrationResult
     from chromadose.core.types import BeamGeometry, CalibrationResult, FilmScan
     from chromadose.io.dicom import RTDose
@@ -249,13 +250,13 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return _dispatch(args)
-    except _LateralFileError as exc:
+    except _InputError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
 
-class _LateralFileError(Exception):
-    """The --lateral file could not be loaded; reported as a one-line error, exit 1."""
+class _InputError(Exception):
+    """An input file can't be read or used; reported as a one-line error, exit 1."""
 
 
 def _dispatch(args: argparse.Namespace) -> int:
@@ -297,6 +298,16 @@ def _warn_above_calibration(film: str, dose: NDArray[np.floating], calibration: 
     note = above_calibration_note(dose, calibration.dose_range[1])
     if note:
         print(f"Warning: {film}: {note}", file=sys.stderr)
+
+
+def _load_film(path: str) -> FilmScan:
+    """Load a film scan, naming the file if it is not a readable image."""
+    from chromadose.core.image import load_tiff
+
+    try:
+        return load_tiff(path)
+    except (OSError, ValueError) as exc:
+        raise _InputError(f"cannot read {path}: {exc}") from exc
 
 
 def _output_dir_missing(path: str | None) -> bool:
@@ -353,7 +364,6 @@ def _lateral_paths(args: argparse.Namespace) -> list[str]:
 def _cmd_calibrate(args: argparse.Namespace) -> int:
     """Run the calibrate command."""
     from chromadose.calibration import Calibration
-    from chromadose.core.image import load_tiff
 
     if _missing_input(*args.films, *_lateral_paths(args)) or _output_dir_missing(args.output):
         return 1
@@ -361,7 +371,7 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
     if args.dpi is not None:
         print("Warning: --dpi is ignored and will be removed in 1.0", file=sys.stderr)
 
-    films = [_apply_lateral(load_tiff(f), args) for f in args.films]
+    films = [_apply_lateral(_load_film(f), args) for f in args.films]
     doses = np.array(args.doses)
 
     if len(films) != len(doses):
@@ -398,7 +408,6 @@ def _cmd_calibrate(args: argparse.Namespace) -> int:
 def _cmd_solve(args: argparse.Namespace) -> int:
     """Run the solve command."""
     from chromadose.calibration import Calibration
-    from chromadose.core.image import load_tiff
     from chromadose.methods import get_solver, make_solver
 
     if _missing_input(args.film, args.cal, *_lateral_paths(args)) or _output_dir_missing(args.output):
@@ -407,7 +416,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         method_cal = _load_method_calibration(args.cal, args.method)
         if method_cal is None:
             return 2
-        film = _apply_lateral(load_tiff(args.film), args)
+        film = _apply_lateral(_load_film(args.film), args)
         solver = make_solver(args.method, method_cal)
         try:
             calibration = _support_calibration(method_cal)
@@ -418,7 +427,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     else:
         try:
             cal = Calibration.load(args.cal)
-            film = _apply_lateral(load_tiff(args.film), args)
+            film = _apply_lateral(_load_film(args.film), args)
             solver = get_solver(args.method)()
             calibration = cal.result
             result = solver.solve(film, calibration)
@@ -525,16 +534,17 @@ def _apply_lateral(film: FilmScan, args: argparse.Namespace) -> FilmScan:
     try:
         corr = LateralCorrection.load(args.lateral)
     except ValueError as exc:
-        raise _LateralFileError(str(exc)) from exc
+        raise _InputError(str(exc)) from exc
     return corr.apply(film, origin_mm=args.lateral_origin_mm, axis=args.lateral_axis)
 
 
 def _cmd_lateral_fit(args: argparse.Namespace) -> int:
     """Fit a lateral correction from strip scans."""
     from chromadose.calibration.lateral import LateralCorrection
-    from chromadose.core.image import load_tiff
 
-    strips = [load_tiff(f) for f in args.strips]
+    if _missing_input(*args.strips) or _output_dir_missing(args.output):
+        return 1
+    strips = [_load_film(f) for f in args.strips]
     if any(s.dpi_assumed for s in strips):
         print("Warning: a strip has no resolution in its TIFF; positions use an assumed dpi",
               file=sys.stderr)
@@ -585,7 +595,7 @@ _CRITERIA_COMMANDS = ("gamma", "report", "batch-qa", "export-sr")
 def _parse_criteria(parser: argparse.ArgumentParser, value: str) -> tuple[float, float]:
     """Parse "D/DTA" (or "D/DTA/threshold") into (dose %, DTA mm).
 
-    The optional third field is checked but not used, as before; the dose
+    The optional third field is checked but not used, with a warning: the dose
     threshold is set with --threshold. Bad input is a usage error (exit 2).
     """
     usage = f"invalid --criteria {value!r}: expected D/DTA or D/DTA/threshold with positive numbers, e.g. 3/3"
@@ -598,6 +608,12 @@ def _parse_criteria(parser: argparse.ArgumentParser, value: str) -> tuple[float,
         parser.error(usage)
     if not all(math.isfinite(n) and n > 0 for n in numbers):
         parser.error(usage)
+    if len(numbers) == 3:
+        print(
+            f"Warning: the third part of --criteria {value} is not used; "
+            "the dose threshold is the value of --threshold (10 unless given)",
+            file=sys.stderr,
+        )
     return numbers[0], numbers[1]
 
 
@@ -618,10 +634,27 @@ def _align_reference(
     return reg
 
 
-def _cmd_gamma(args: argparse.Namespace) -> int:
-    """Run the gamma command."""
+def _gamma(
+    args: argparse.Namespace, reference: NDArray[np.floating], measured: NDArray[np.floating], pixel_size: float
+) -> GammaResult:
+    """Gamma with the criteria of the command line."""
     from chromadose.analysis.gamma import gamma_2d
 
+    try:
+        return gamma_2d(
+            reference, measured,
+            dose_criteria=args.dose_crit,
+            distance_criteria_mm=args.dta_crit,
+            pixel_size_mm=pixel_size,
+            dose_threshold_pct=args.threshold,
+            dose_criteria_is_global=not args.local,
+        )
+    except ValueError as exc:
+        raise _InputError(f"cannot compare {args.measured} with {args.reference}: {exc}") from exc
+
+
+def _cmd_gamma(args: argparse.Namespace) -> int:
+    """Run the gamma command."""
     if _output_dir_missing(args.output) or _output_dir_missing(args.save_reference):
         return 1
     measured = _load_npy(args.measured)
@@ -643,14 +676,7 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
     if args.save_reference:
         np.save(args.save_reference, reference)
 
-    result = gamma_2d(
-        reference, measured,
-        dose_criteria=args.dose_crit,
-        distance_criteria_mm=args.dta_crit,
-        pixel_size_mm=pixel_size,
-        dose_threshold_pct=args.threshold,
-        dose_criteria_is_global=not args.local,
-    )
+    result = _gamma(args, reference, measured, pixel_size)
 
     print(f"Gamma Analysis: {result.criteria}")
     print(f"  Pass rate: {result.pass_rate * 100:.1f}%")
@@ -699,15 +725,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
     # Run gamma if reference is available
     gamma_result = None
     if reference is not None:
-        from chromadose.analysis.gamma import gamma_2d
-        gamma_result = gamma_2d(
-            reference, measured,
-            dose_criteria=args.dose_crit,
-            distance_criteria_mm=args.dta_crit,
-            pixel_size_mm=_pixel_size(args),
-            dose_threshold_pct=args.threshold,
-            dose_criteria_is_global=not args.local,
-        )
+        gamma_result = _gamma(args, reference, measured, _pixel_size(args))
 
     generate_report(
         args.output, dm,
@@ -1012,19 +1030,10 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
 
     gamma_result = None
     if args.reference:
-        from chromadose.analysis.gamma import gamma_2d
-
         reference = _load_npy(args.reference)
         if reference is None or _bad_dose_pair(args.measured, measured, args.reference, reference):
             return 1
-        gamma_result = gamma_2d(
-            reference, measured,
-            dose_criteria=args.dose_crit,
-            distance_criteria_mm=args.dta_crit,
-            pixel_size_mm=_pixel_size(args),
-            dose_threshold_pct=args.threshold,
-            dose_criteria_is_global=not args.local,
-        )
+        gamma_result = _gamma(args, reference, measured, _pixel_size(args))
 
     save_dicom_sr(
         args.output,
@@ -1050,7 +1059,13 @@ def _cmd_plan_geometry(args: argparse.Namespace) -> int:
     """Run the plan-geometry command."""
     from chromadose.io.dicom import load_beam_geometry
 
-    beams = load_beam_geometry(args.plan, include_setup=args.include_setup)
+    if _missing_input(args.plan):
+        return 1
+    try:
+        beams = load_beam_geometry(args.plan, include_setup=args.include_setup)
+    except Exception as exc:  # noqa: BLE001 — surface a clean CLI error, not a traceback
+        print(f"Error loading RT Plan '{args.plan}': {exc}", file=sys.stderr)
+        return 1
     if not beams:
         print("No beams found in plan.")
         return 0
