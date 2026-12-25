@@ -119,8 +119,8 @@ class TestCLI:
             assert "invalid --criteria" in capsys.readouterr().err
 
     @pytest.mark.parametrize("criteria", ["3/3", "2/2/10"])
-    def test_gamma_accepts_valid_criteria(self, criteria: str) -> None:
-        """D/DTA and D/DTA/threshold both run; the third field is ignored as before."""
+    def test_gamma_accepts_valid_criteria(self, criteria: str, capsys) -> None:  # type: ignore[no-untyped-def]
+        """D/DTA and D/DTA/threshold both run; the third field is ignored, and that is said."""
         with tempfile.TemporaryDirectory() as tmpdir:
             ref_path = str(Path(tmpdir) / "ref.npy")
             meas_path = str(Path(tmpdir) / "meas.npy")
@@ -129,6 +129,7 @@ class TestCLI:
 
             result = main(["gamma", "--measured", meas_path, "--reference", ref_path, "--criteria", criteria])
             assert result == 0
+            assert ("third part of --criteria" in capsys.readouterr().err) == (criteria == "2/2/10")
 
     def test_batch_qa_without_reference(self) -> None:
         """batch-qa should solve every film and write per-film dose + summary."""

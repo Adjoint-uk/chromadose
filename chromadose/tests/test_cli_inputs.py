@@ -157,3 +157,38 @@ def test_batch_qa_missing_calibration_is_one_line_error(tmp_path, capsys) -> Non
     assert code == 1
     assert capsys.readouterr().err.strip() == f"Error: {tmp_path / 'nofile.json'} not found"
     assert not outdir.exists()
+
+
+@pytest.mark.parametrize("argv", [
+    ["calibrate", "--films", "FILM", "FILM", "FILM", "--doses", "0", "1", "2"],
+    ["lateral-fit", "--strips", "FILM", "FILM"],
+])
+def test_scan_that_is_not_a_tiff_or_is_missing(argv, maps, tmp_path, capsys) -> None:
+    for key, text in (("garbage", "cannot read"), ("missing", "not found")):
+        code, err = _run([maps[key] if a == "FILM" else a for a in argv] + ["-o", str(tmp_path / "o.json")], capsys)
+        assert code == 1
+        assert text in err and maps[key] in err and err.count("\n") == 1
+
+
+def test_lateral_fit_missing_output_folder(maps, tmp_path, capsys) -> None:
+    out = tmp_path / "no" / "lateral.json"
+    code, err = _run(["lateral-fit", "--strips", maps["good"], "-o", str(out)], capsys)
+    assert code == 1 and "does not exist" in err
+
+
+@pytest.mark.parametrize("command", ["gamma", "report", "export-sr"])
+def test_reference_with_no_dose_values(command, maps, tmp_path, capsys) -> None:
+    empty, out = tmp_path / "nan.npy", tmp_path / "out"
+    np.save(empty, np.full((10, 10), np.nan))
+    code, err = _run([command, "--measured", maps["good"], "--reference", str(empty),
+                      "--pixel-size", "1", "-o", str(out)], capsys)
+    assert code == 1
+    assert "only NaN" in err and str(empty) in err and err.count("\n") == 1
+    assert not out.exists()
+
+
+def test_plan_geometry_needs_a_readable_plan(maps, capsys) -> None:
+    pytest.importorskip("pydicom")
+    for key, text in (("garbage", "Error loading RT Plan"), ("missing", "not found")):
+        code, err = _run(["plan-geometry", "--plan", maps[key]], capsys)
+        assert code == 1 and text in err
