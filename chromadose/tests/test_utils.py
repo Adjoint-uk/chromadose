@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from chromadose.core.utils import extract_roi_values, roi_mean
+from chromadose.core.utils import above_calibration_note, extract_roi_values, roi_mean
 
 
 def test_roi_including_last_pixel():
@@ -22,3 +22,15 @@ def test_invalid_roi(roi):
     with pytest.raises(ValueError, match="ROI 1") as indexed:
         extract_roi_values(grid, grid, grid, [(0, 0, 1, 1), roi])
     assert indexed.value.__cause__ is not None
+
+
+def test_above_calibration_note():
+    dose = np.full((100, 100), 7.0)
+    assert above_calibration_note(dose, 7.0) is None
+    dose[0, 0] = 7.05  # noise
+    dose[0, 1] = np.nan
+    assert above_calibration_note(dose, 7.0) is None
+    assert above_calibration_note(np.full((2, 2), np.nan), 7.0) is None
+    dose[0, 0] = 10.5
+    note = above_calibration_note(dose, 7.0)
+    assert note is not None and note.startswith("less than 0.1 % of the film") and "up to 10.50 Gy" in note

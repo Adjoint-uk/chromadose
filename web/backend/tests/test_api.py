@@ -70,6 +70,20 @@ class TestDosimetry:
         assert body["preview_png"].startswith("data:image/png;base64,")
         assert body["dose_npy_b64"]
 
+    @pytest.mark.parametrize(("dose", "warned"), [(9.0, False), (40.0, True)])
+    def test_solve_reports_film_above_the_calibration(self, client, dose, warned) -> None:  # type: ignore[no-untyped-def]
+        """The highest calibration dose here is 9 Gy, so 40 Gy reads 13.5 Gy: that must be said."""
+        resp = client.post(
+            "/api/solve",
+            data={"method": "micke"},
+            files={
+                "film": ("film.tif", uniform_film_bytes(dose), "image/tiff"),
+                "calibration": ("cal.json", json.dumps(_calibrate(client)).encode(), "application/json"),
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert any("highest calibration dose, 9 Gy" in w for w in resp.json()["warnings"]) == warned
+
     def test_solve_rejects_unknown_method(self, client) -> None:  # type: ignore[no-untyped-def]
         cal = _calibrate(client)
         resp = client.post(

@@ -67,6 +67,9 @@ Methods and the calibration file each one takes:
 `chromadose calibrate` does not make the last two files: create them with the [Python API](api.md). Loading the wrong
 kind of file stops with an error. `batch-qa` takes the first four methods only.
 
+If part of the film reads above the highest calibration dose, `solve` and `batch-qa` say so on stderr. Those doses are extrapolated and
+stop at 1.5 times that dose. Pen marks and the area around the film can cause it too; if it is the film itself, calibrate to a higher dose.
+
 ### `chromadose gamma`
 
 Run gamma analysis between measured and reference dose.
