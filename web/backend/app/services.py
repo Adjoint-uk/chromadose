@@ -226,6 +226,7 @@ def solve_dose(
 
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
+    from chromadose.core.utils import above_calibration_note
     from chromadose.methods import get_solver
 
     from app.preview import array_to_png_datauri
@@ -251,6 +252,9 @@ def solve_dose(
         notes.insert(0, f"The {method} method is experimental and not yet validated on real film.")
 
     dose = np.asarray(result.dose, dtype=np.float64)
+    range_note = above_calibration_note(dose, cal.result.dose_range[1])
+    if range_note:
+        notes.append(f"{range_note}.")
     return {
         "method": result.method,
         "shape": [int(dose.shape[0]), int(dose.shape[1])],

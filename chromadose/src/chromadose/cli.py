@@ -290,6 +290,15 @@ def _missing_input(*paths: str) -> bool:
     return False
 
 
+def _warn_above_calibration(film: str, dose: NDArray[np.floating], calibration: CalibrationResult) -> None:
+    """Say on stderr when part of a film is darker than the calibration covers."""
+    from chromadose.core.utils import above_calibration_note
+
+    note = above_calibration_note(dose, calibration.dose_range[1])
+    if note:
+        print(f"Warning: {film}: {note}", file=sys.stderr)
+
+
 def _output_dir_missing(path: str | None) -> bool:
     """Print a one-line error and return True if the folder of an output path does not exist."""
     if path and not Path(path).resolve().parent.is_dir():
@@ -401,7 +410,8 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         film = _apply_lateral(load_tiff(args.film), args)
         solver = make_solver(args.method, method_cal)
         try:
-            result = solver.solve(film, _support_calibration(method_cal))
+            calibration = _support_calibration(method_cal)
+            result = solver.solve(film, calibration)
         except (ValueError, RuntimeError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
@@ -410,7 +420,8 @@ def _cmd_solve(args: argparse.Namespace) -> int:
             cal = Calibration.load(args.cal)
             film = _apply_lateral(load_tiff(args.film), args)
             solver = get_solver(args.method)()
-            result = solver.solve(film, cal.result)
+            calibration = cal.result
+            result = solver.solve(film, calibration)
         except (ValueError, RuntimeError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
@@ -421,6 +432,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     print(f"  Shape: {result.shape}")
     print(f"  Max dose: {np.max(result.dose):.3f} Gy")
     print(f"  Mean dose: {np.mean(result.dose):.3f} Gy")
+    _warn_above_calibration(args.film, result.dose, calibration)
 
     if args.plot:
         import matplotlib.pyplot as plt
@@ -839,6 +851,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
         try:
             film = _apply_lateral(load_tiff(film_path), args)
             result = solver.solve(film, cal.result)
+            _warn_above_calibration(film_path, result.dose, cal.result)
             # Each film's own scale unless overridden; scans can differ in DPI.
             pixel_size = args.pixel_size if args.pixel_size is not None else film.pixel_size_mm
             if ref_source is not None and args.pixel_size is None and film.dpi_assumed:
