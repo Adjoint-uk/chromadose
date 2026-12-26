@@ -6,30 +6,20 @@ import time
 import numpy as np
 import pytest
 
-from chromadose.core.types import CalibrationResult, FilmScan, FitParams
-from chromadose.methods.ann import ANNCalibration, ANNSolver, ANNWeights, _forward, _loss_and_grad
+from chromadose.core.types import CalibrationResult, FilmScan
+from chromadose.methods.ann import ANNCalibration, ANNSolver, ANNWeights, _forward, _loss_and_grad, _raw_output
 
 from .conftest import KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE, CALIBRATION_DOSES
 
 
-# Test curves used before December 2026. They are not a real film: green gets brighter with dose.
-_UNREAL_CURVES = (
-    FitParams(r=0.655, s=0.037, t=2.956),
-    FitParams(r=0.448, s=0.070, t=10.636),
-    FitParams(r=0.402, s=0.007, t=5.963),
-)
-
-
-def _make_training_data(
-    n_per_dose: int = 50, curves: tuple[FitParams, ...] = (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE)
-) -> tuple[np.ndarray, np.ndarray]:
+def _make_training_data(n_per_dose: int = 50) -> tuple[np.ndarray, np.ndarray]:
     """Generate training data from known calibration curves."""
     rng = np.random.default_rng(42)
     pixels_list = []
     doses_list = []
 
     for d in np.linspace(0, 9, 20):
-        r, g, b = (float(c.pixel(np.array([d]))[0]) for c in curves)
+        r, g, b = (float(c.pixel(np.array([d]))[0]) for c in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE))
 
         noise = rng.normal(0, 0.003, (n_per_dose, 3))
         px = np.array([[r, g, b]]) + noise
@@ -79,8 +69,8 @@ class TestGradient:
     def test_matches_central_finite_difference(self, seed: int) -> None:
         rng = np.random.default_rng(seed)
         w = ANNWeights.random_init(n_hidden=6, seed=seed)
-        # Non-zero biases exercise their gradients; b3 keeps the output ReLU open.
-        w.b1, w.b2, w.b3 = rng.normal(0, 0.3, 6), rng.normal(0, 0.3, 6), np.array([3.0])
+        # Non-zero biases exercise their gradients.
+        w.b1, w.b2, w.b3 = rng.normal(0, 0.3, 6), rng.normal(0, 0.3, 6), np.array([0.1])
         rgb, target = rng.normal(size=(40, 3)), rng.random(40)
         vec = w.to_vector()
         _, grad = _loss_and_grad(rgb, target, w)
@@ -92,30 +82,46 @@ class TestGradient:
             for step in (eps, -eps):
                 moved = vec.copy()
                 moved[j] += step
-                pred = _forward(rgb, ANNWeights.from_vector(moved, n_hidden=6))
+                pred = _raw_output(rgb, ANNWeights.from_vector(moved, n_hidden=6))
                 losses.append(np.mean((pred - target) ** 2))
             numeric[j] = (losses[0] - losses[1]) / (2 * eps)
         assert np.linalg.norm(grad) > 0
         assert np.linalg.norm(grad - numeric) / np.linalg.norm(numeric) < 1e-5
 
-    def test_loss_is_the_mean_squared_error_of_forward(self) -> None:
+    def test_loss_is_the_mean_squared_error_before_clipping(self) -> None:
         rng = np.random.default_rng(3)
         w = ANNWeights.random_init(n_hidden=5, seed=3)
         rgb, target = rng.normal(size=(20, 3)), rng.random(20)
         loss, _ = _loss_and_grad(rgb, target, w)
-        assert loss == pytest.approx(float(np.mean((_forward(rgb, w) - target) ** 2)))
+        assert loss == pytest.approx(float(np.mean((_raw_output(rgb, w) - target) ** 2)))
+
+    def test_a_network_that_reads_zero_everywhere_still_has_a_gradient(self) -> None:
+        w = ANNWeights.random_init(n_hidden=5, seed=3)
+        w.b3 = np.array([-100.0])
+        rgb = np.random.default_rng(3).normal(size=(20, 3))
+        assert np.all(_forward(rgb, w) == 0)
+        _, grad = _loss_and_grad(rgb, np.full(20, 0.5), w)
+        assert grad[-1] < 0  # raising the output bias lowers the loss
 
 
 class TestANNCalibration:
+    @pytest.mark.parametrize("seed", range(5))
+    def test_no_network_reads_zero_at_low_dose(self, seed: int) -> None:
+        """Networks of the default size used to read 0 below about 3 Gy on real film curves."""
+        rng = np.random.default_rng(42)
+        doses = np.repeat(np.linspace(0, 9, 20), 10)
+        pixels = np.stack([c.pixel(doses) for c in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE)], axis=1) + rng.normal(0, 0.003, (200, 3))
+        ann = ANNCalibration(max_iter=300, seed=seed).fit(pixels, doses)
+        pixels_norm = (pixels - ann._pixel_mean) / ann._pixel_std
+        for w in ann.ensemble:
+            error = _forward(pixels_norm, w) * ann._dose_scale - doses
+            assert np.sqrt(np.mean(error**2)) < 0.3  # Gy
+            assert np.all(np.abs(error[(doses > 0.9) & (doses < 3)]) < 0.9)
+
     @pytest.mark.parametrize("n_hidden", [8, 32])
     def test_every_network_trains(self, n_hidden: int) -> None:
-        """No ensemble member may be stuck at a constant dose (#130).
-
-        Known defect: with real film curves and 32 hidden neurons, 2 of these 25 networks
-        read zero dose below about 3 Gy, because the output ReLU is closed there. The old curves
-        stay in this test until the training is fixed; then drop them.
-        """
-        pixels, doses = _make_training_data(n_per_dose=10, curves=_UNREAL_CURVES)
+        """No ensemble member may be stuck at a constant dose (#130)."""
+        pixels, doses = _make_training_data(n_per_dose=10)
         for seed in range(5):
             ann = ANNCalibration(n_hidden=n_hidden, max_iter=300, seed=seed).fit(pixels, doses)
             pixels_norm = (pixels - ann._pixel_mean) / ann._pixel_std
