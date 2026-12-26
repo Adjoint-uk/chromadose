@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from chromadose.analysis.gamma import gamma_2d
+from chromadose.calibration import Calibration
 from chromadose.cli import main
 
 
@@ -72,3 +73,25 @@ def test_bad_criteria_are_a_usage_error(doses, capsys) -> None:  # type: ignore[
         main([*doses[2], "--criteria", "3"])
     assert exc.value.code == 2
     assert "invalid --criteria" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("highest", "above"), [(3.0, True), (7.0, False)])
+def test_report_says_what_the_calibration_covers(  # type: ignore[no-untyped-def]
+    doses, reported, tmp_path: Path, highest: float, above: bool
+) -> None:
+    """--cal gives the calibration's dose range, and how much of the film reads above it."""
+    dose = np.linspace(0.0, highest, 5)
+    red, blue = (1.9 + 0.037 * dose) / (2.96 + dose), (6 + 0.1 * dose) / (12 + dose)
+    Calibration.from_arrays(dose, red, red * 0.9, blue).save(tmp_path / "cal.json")
+
+    assert main([*doses[2], "--cal", str(tmp_path / "cal.json")]) == 0
+    assert reported["notes"].startswith(f"calibration cal.json, 0 to {highest:g} Gy.")
+    assert ("above the highest calibration dose" in reported["notes"]) == above
+
+
+def test_report_refuses_a_calibration_it_cannot_read(doses, tmp_path: Path, capsys) -> None:  # type: ignore[no-untyped-def]
+    assert main([*doses[2], "--cal", str(tmp_path / "missing.json")]) == 1
+    (tmp_path / "bad.json").write_text("{}")
+    assert main([*doses[2], "--cal", str(tmp_path / "bad.json")]) == 1
+    assert "Traceback" not in capsys.readouterr().err
+    assert not (tmp_path / "report.pdf").exists()
