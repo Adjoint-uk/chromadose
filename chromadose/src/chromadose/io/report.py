@@ -11,6 +11,7 @@ Uses matplotlib for rendering — no external PDF libraries needed.
 
 from __future__ import annotations
 
+import textwrap
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -198,15 +199,18 @@ def _page_dose_map(
         f"Image size: {dose_map.shape[0]}x{dose_map.shape[1]} px"
         + (f" of {pixel_size_mm:.4g} mm" if pixel_size_mm else "")
     )
+    bottom = 0.08
     if notes:
-        stats_text += f"\n\nNotes: {notes}"
+        lines = [part for line in f"Notes: {notes}".splitlines() for part in textwrap.wrap(line, 140) or [""]]
+        stats_text += "\n\n" + "\n".join(lines)
+        bottom = min(bottom + 0.018 * (len(lines) + 1), 0.4)
 
     fig.text(
         0.5, 0.02, stats_text, ha="center", fontsize=8,
         bbox=dict(boxstyle="round", facecolor="lightyellow", alpha=0.8),
     )
 
-    plt.tight_layout(rect=(0, 0.08, 1, 0.92))
+    plt.tight_layout(rect=(0, bottom, 1, 0.92))
     _save_page(pdf, fig)
 
 
