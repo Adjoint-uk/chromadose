@@ -91,6 +91,20 @@ class TestAutoRegistration:
         assert np.abs(evaluated - ref)[inner].max() > 0.2
         assert np.abs(result.registered - ref)[inner].max() < 0.02
 
+    @pytest.mark.parametrize("scale", [1e-13, 0.05, 0.25, 100.0])
+    def test_result_does_not_depend_on_the_dose_level(self, scale: float) -> None:
+        """At 0.1 Gy the optimizer used to stop at zero shift, since its limits are absolute."""
+        ref = _band_with_cold_spots(0.0, 0.0, 0.0, False)
+        evaluated = _band_with_cold_spots(2.3, 1.5, 0.8, False)
+        at_2_gy = register_auto(ref, evaluated)
+
+        result = register_auto(scale * ref, scale * evaluated)
+
+        assert abs(at_2_gy.dx_mm) > 2
+        got = (result.dx_mm, result.dy_mm, result.angle_deg)
+        np.testing.assert_allclose(got, (at_2_gy.dx_mm, at_2_gy.dy_mm, at_2_gy.angle_deg), atol=0.01)
+        assert result.cost == pytest.approx(scale**2 * at_2_gy.cost, rel=0.05)
+
     def test_shape_mismatch_raises(self) -> None:
         ref = np.ones((10, 10))
         evl = np.ones((10, 20))
