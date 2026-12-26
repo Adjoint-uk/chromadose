@@ -134,7 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     report_parser.add_argument("--criteria", default="3/3", help="Dose%%/DTA(mm), e.g. '3/3'")
     report_parser.add_argument("--threshold", type=_percent, default=10.0, help="Dose threshold (%%)")
     report_parser.add_argument("--local", action="store_true", help=_LOCAL_HELP)
-    report_parser.add_argument("--cal", help="Calibration JSON for per-channel info")
+    report_parser.add_argument("--cal", help="Calibration JSON the dose came from: the report "
+                               "then gives its dose range and says when the film reads above it")
     report_parser.add_argument("--pixel-size", type=_positive_mm, default=None, help=_PIXEL_SIZE_HELP)
     report_parser.add_argument("--method", default="micke", help="Method name for the report")
     report_parser.add_argument("--title", default="Film Dosimetry QA Report", help="Report title")
@@ -693,6 +694,20 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
     return 0
 
 
+def _calibration_note(path: str, dose: NDArray[np.floating]) -> str:
+    """The dose range of a calibration, and how much of the film reads above it, for the report."""
+    from chromadose.calibration import Calibration
+    from chromadose.core.utils import above_calibration_note
+
+    try:
+        low, high = Calibration.load(path).result.dose_range
+    except ValueError as exc:
+        raise _InputError(str(exc)) from exc
+    note = f"calibration {Path(path).name}, {low:g} to {high:g} Gy."
+    above = above_calibration_note(dose, high)
+    return f"{note} {above[0].upper()}{above[1:]}." if above else note
+
+
 def _cmd_report(args: argparse.Namespace) -> int:
     """Run the report command."""
     from chromadose.core.types import DoseMap
@@ -711,6 +726,12 @@ def _cmd_report(args: argparse.Namespace) -> int:
     elif measured.ndim != 2:
         print(f"Error: {args.measured} must be a 2-D dose map, got shape {measured.shape}", file=sys.stderr)
         return 1
+
+    notes = ""
+    if args.cal:
+        if _missing_input(args.cal):
+            return 1
+        notes = _calibration_note(args.cal, measured)
 
     # Build a minimal DoseMap
     dm = DoseMap(
@@ -734,6 +755,7 @@ def _cmd_report(args: argparse.Namespace) -> int:
         title=args.title,
         patient_id=args.patient,
         plan_name=args.plan,
+        notes=notes,
     )
     print(f"Report saved to {args.output}")
     return 0

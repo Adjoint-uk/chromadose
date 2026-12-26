@@ -193,3 +193,10 @@ def test_report_with_empty_reference(tmp_path: Path, fill: float) -> None:
     dm = _make_dose_map()
     out = generate_report(tmp_path / "r.pdf", dm, reference_dose=np.full(dm.shape, fill))
     assert out.stat().st_size > 0
+
+
+def test_long_notes_stay_on_the_page(tmp_path: Path, pages: list) -> None:
+    generate_report(tmp_path / "r.pdf", _make_dose_map(), notes="a long note about this film " * 20)
+    page = pages[0]
+    box = next(text for text in page.texts if "Notes:" in text.get_text()).get_window_extent()
+    assert box.x0 > 0 and box.x1 < page.bbox.width

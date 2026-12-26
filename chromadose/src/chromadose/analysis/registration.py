@@ -30,7 +30,7 @@ class RegistrationResult:
         dy_mm: Translation in y (rows) in mm.
         angle_deg: Rotation angle in degrees (counter-clockwise).
         registered: The registered (transformed) evaluated dose map.
-        cost: Final cost function value.
+        cost: Final cost function value: for `register_auto` the mean squared dose difference, in Gy^2.
     """
 
     dx_mm: float
@@ -147,13 +147,16 @@ def register_auto(
     max_shift_px = max_shift_mm / pixel_size_mm
     thresh = dose_threshold_pct / 100.0 * np.max(reference)
     mask = reference >= thresh
+    # The optimizer stops when the cost barely changes per pixel, in absolute terms. In Gy that is
+    # already so at the start for a dose of 0.1 Gy, so work relative to the maximum dose.
+    peak = float(np.max(np.abs(reference))) or 1.0
 
     def cost(params: NDArray[np.floating]) -> float:
         dx_px, dy_px, angle = params
         # Repeat the edge pixels rather than fill with zeros: with zeros, a field that reaches
         # the image edge makes the cost jump at any shift, and the optimizer never leaves (0, 0, 0).
         transformed = _transform(evaluated, dx_px, dy_px, angle, mode="nearest")
-        diff = (reference - transformed)[mask]
+        diff = (reference - transformed)[mask] / peak
         return float(np.mean(diff ** 2))
 
     # Optimize
@@ -176,7 +179,7 @@ def register_auto(
         dy_mm=dy_px * pixel_size_mm,
         angle_deg=angle_deg,
         registered=registered,
-        cost=result.fun,
+        cost=float(result.fun) * peak**2,
     )
 
 

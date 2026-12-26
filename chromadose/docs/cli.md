@@ -100,8 +100,13 @@ chromadose report \
   --title "IMRT QA Report" \
   --patient "PATIENT001" \
   --plan "Head & Neck VMAT" \
+  --cal calibration.json \
   -o report.pdf
 ```
+
+`--cal` is optional. With the calibration the dose came from, the report gives
+its dose range and says how much of the film reads above the highest
+calibration dose.
 
 ### `chromadose batch-qa`
 
