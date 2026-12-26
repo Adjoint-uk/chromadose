@@ -58,8 +58,8 @@ class RTDose:
         orientation: Direction cosines of the rows and columns (DICOM
             ImageOrientationPatient). The default is axial, columns along +x
             and rows along +y.
-        slice_positions_mm: Position of each slice along the slice normal, in
-            mm (for axial slices, the patient z), or None if unknown.
+        slice_positions_mm: Position of each slice in mm, or None if unknown: the
+            patient z for axial slices, otherwise the position along the slice normal.
     """
 
     dose: NDArray[np.floating]
@@ -186,12 +186,19 @@ def load_dicom_dose(path: str | Path) -> RTDose:
 def _slice_positions(
     ds: Any, n_slices: int, origin: tuple[float, ...], orientation: tuple[float, ...]
 ) -> tuple[float, ...] | None:
-    """Position of each dose slice along the slice normal, or None if the file doesn't say.
+    """Position of each dose slice, or None if the file doesn't say.
 
+    For axial slices this is the patient z, otherwise the position along the slice normal.
     GridFrameOffsetVector (PS3.3 C.8.8.3.2) starts with 0 and holds offsets from
-    ImagePositionPatient, or, for axial slices only, holds the patient z itself.
+    ImagePositionPatient along the normal (rows x columns), or, for axial slices only,
+    holds the patient z itself. The normal of axial slices points to the feet (-z) when only
+    one of the image axes is reversed, as in a dose for a patient lying feet first.
     """
-    first = float(np.dot(origin, np.cross(orientation[:3], orientation[3:])))
+    normal = np.cross(orientation[:3], orientation[3:])
+    first = float(np.dot(origin, normal))
+    direction = 1.0
+    if np.allclose(np.abs(orientation), _AXIAL, atol=1e-3):
+        first, direction = float(origin[2]), float(np.sign(normal[2]))
     if n_slices == 1:
         return (first,)
     offsets = _dicom_value(ds, "GridFrameOffsetVector")
@@ -199,7 +206,7 @@ def _slice_positions(
         return None
     values = np.array([float(v) for v in offsets])
     if values[0] == 0:
-        values = values + first
+        values = first + direction * values
     return tuple(values.tolist())
 
 

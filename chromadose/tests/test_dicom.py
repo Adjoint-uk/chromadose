@@ -679,3 +679,32 @@ def test_slice_positions_and_orientation_are_read(tmp_path, offsets, expected) -
     rt = load_dicom_dose(path)
     assert rt.slice_positions_mm == expected
     assert rt.orientation == (-1, 0, 0, 0, -1, 0)
+
+
+@requires_pydicom
+@pytest.mark.parametrize("absolute", [False, True])
+@pytest.mark.parametrize("sign_z", [1, -1])
+@pytest.mark.parametrize(("sign_x", "sign_y"), [(1, 1), (-1, -1), (-1, 1), (1, -1)])
+def test_planes_of_a_file_are_where_the_patient_coordinates_say(
+    tmp_path, sign_x: int, sign_y: int, sign_z: int, absolute: bool
+) -> None:
+    """Head or feet first, supine or prone: feet first used to come out upside down."""
+    import pydicom
+
+    vol = _linear_volume(sign_x, sign_y, sign_z)
+    z = np.array(vol.slice_positions_mm)
+    path = tmp_path / "dose.dcm"
+    save_dicom_dose(vol.dose, path, vol.pixel_spacing_mm, vol.origin_mm, slice_spacing_mm=3.0)
+    ds = pydicom.dcmread(path)
+    ds.ImageOrientationPatient = list(vol.orientation)
+    normal_z = sign_x * sign_y  # z part of rows x columns
+    ds.GridFrameOffsetVector = list(z if absolute else (z - z[0]) * normal_z)
+    ds.save_as(path)
+
+    rt = load_dicom_dose(path)
+    assert rt.slice_positions_mm == vol.slice_positions_mm
+    middle = float(z.mean())
+    for plane, position in (("axial", middle), ("coronal", 30.0 + sign_y * 7.3), ("sagittal", -10.0 + sign_x * 7.3)):
+        got, want = extract_plane(rt, plane, position), extract_plane(vol, plane, position)
+        assert got.origin_mm == pytest.approx(want.origin_mm)
+        np.testing.assert_allclose(got.dose, want.dose, atol=1e-5)
