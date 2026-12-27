@@ -301,6 +301,15 @@ def _warn_above_calibration(film: str, dose: NDArray[np.floating], calibration: 
         print(f"Warning: {film}: {note}", file=sys.stderr)
 
 
+def _warn_too_dark(path: str, film: FilmScan, dose: NDArray[np.floating], calibration: CalibrationResult) -> None:
+    """Say on stderr when part of a film is too dark for the curves and so reads a low dose."""
+    from chromadose.core.utils import too_dark_note
+
+    note = too_dark_note(film, dose, calibration)
+    if note:
+        print(f"Warning: {path}: {note}", file=sys.stderr)
+
+
 def _load_film(path: str) -> FilmScan:
     """Load a film scan, naming the file if it is not a readable image."""
     from chromadose.core.image import load_tiff
@@ -443,6 +452,8 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     print(f"  Max dose: {np.max(result.dose):.3f} Gy")
     print(f"  Mean dose: {np.mean(result.dose):.3f} Gy")
     _warn_above_calibration(args.film, result.dose, calibration)
+    if args.method not in _CAL_FILE_METHODS:
+        _warn_too_dark(args.film, film, result.dose, calibration)
 
     if args.plot:
         import matplotlib.pyplot as plt
@@ -892,6 +903,7 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
             film = _apply_lateral(load_tiff(film_path), args)
             result = solver.solve(film, cal.result)
             _warn_above_calibration(film_path, result.dose, cal.result)
+            _warn_too_dark(film_path, film, result.dose, cal.result)
             # Each film's own scale unless overridden; scans can differ in DPI.
             pixel_size = args.pixel_size if args.pixel_size is not None else film.pixel_size_mm
             if ref_source is not None and args.pixel_size is None and film.dpi_assumed:

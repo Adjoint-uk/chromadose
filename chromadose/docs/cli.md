@@ -70,6 +70,9 @@ kind of file stops with an error. `batch-qa` takes the first four methods only.
 If part of the film reads above the highest calibration dose, `solve` and `batch-qa` say so on stderr. Those doses are extrapolated and
 stop at 1.5 times that dose. Pen marks and the area around the film can cause it too; if it is the film itself, calibrate to a higher dose.
 
+A film can also be too dark for the calibration curves to give any dose, for example far above the calibrated dose or
+black. It can then read 0 Gy or some other low dose. With the first four methods, `solve` and `batch-qa` warn about that too.
+
 ### `chromadose gamma`
 
 Run gamma analysis between measured and reference dose.

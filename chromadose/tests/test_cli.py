@@ -173,6 +173,21 @@ class TestCLI:
             assert ("film.tif: 20.0 % of the film reads more than 1 % above the highest calibration dose, 9 Gy" in err) == warned
             assert ("up to 13.50 Gy" in err) == warned
 
+    @pytest.mark.parametrize("command", ["solve", "batch-qa"])
+    def test_film_too_dark_for_the_curves_is_reported(self, command, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+        """Black film reads 0 Gy, which looks like no dose; the user must be told."""
+        _write_calibration(tmp_path / "cal.json")
+        film = tmp_path / "film.tif"
+        _write_synthetic_film(film, np.full((10, 10), 3.0))
+        rgb = tifffile.imread(film)
+        rgb[:2] = 0.0
+        tifffile.imwrite(film, rgb, photometric="rgb")
+        argv = ["--film", str(film), "-o", str(tmp_path / "d.npy")] if command == "solve" else [str(film), "--outdir", str(tmp_path)]
+        assert main([command, *argv, "--cal", str(tmp_path / "cal.json")]) == 0
+        err = capsys.readouterr().err
+        assert "film.tif: 20.0 % of the film is far darker than film given the highest calibration dose, 9 Gy" in err
+        assert "down to 0.00 Gy" in err
+
     def test_batch_qa_with_npy_reference(self) -> None:
         """batch-qa with a reference should run gamma and record the pass rate."""
         with tempfile.TemporaryDirectory() as tmpdir:

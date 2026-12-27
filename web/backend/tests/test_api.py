@@ -8,6 +8,7 @@ import json
 
 import numpy as np
 import pytest
+import tifffile
 
 from .conftest import (
     HAS_PYDICOM,
@@ -83,6 +84,22 @@ class TestDosimetry:
         )
         assert resp.status_code == 200, resp.text
         assert any("highest calibration dose, 9 Gy" in w for w in resp.json()["warnings"]) == warned
+
+    @pytest.mark.parametrize(("pixel", "warned"), [(0.5, False), (0.0, True)])
+    def test_solve_reports_film_too_dark_for_the_curves(self, client, pixel, warned) -> None:  # type: ignore[no-untyped-def]
+        """Black film reads 0 Gy, which looks like no dose: that must be said."""
+        buffer = io.BytesIO()
+        tifffile.imwrite(buffer, np.full((16, 16, 3), pixel, dtype=np.float32), photometric="rgb")
+        resp = client.post(
+            "/api/solve",
+            data={"method": "micke"},
+            files={
+                "film": ("film.tif", buffer.getvalue(), "image/tiff"),
+                "calibration": ("cal.json", json.dumps(_calibrate(client)).encode(), "application/json"),
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert any("too dark for the calibration curves" in w for w in resp.json()["warnings"]) == warned
 
     def test_solve_rejects_unknown_method(self, client) -> None:  # type: ignore[no-untyped-def]
         cal = _calibrate(client)
