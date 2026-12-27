@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 from numpy.typing import NDArray
+
+if TYPE_CHECKING:
+    from chromadose.core.types import CalibrationResult, FilmScan
 
 
 def check_n_iterations(n_iterations: int) -> None:
@@ -12,6 +17,12 @@ def check_n_iterations(n_iterations: int) -> None:
         raise ValueError(f"n_iterations must be an integer, got {n_iterations!r}")
     if n_iterations < 1:
         raise ValueError(f"n_iterations must be >= 1, got {n_iterations}")
+
+
+def _percent(count: int, total: int) -> str:
+    """``count`` as a percentage of ``total``, for a message."""
+    share = 100.0 * count / total
+    return "less than 0.1" if share < 0.1 else f"{share:.1f}"
 
 
 def above_calibration_note(dose: NDArray[np.floating], highest_dose: float) -> str | None:
@@ -29,12 +40,38 @@ def above_calibration_note(dose: NDArray[np.floating], highest_dose: float) -> s
     above = int(np.count_nonzero(values > 1.01 * highest_dose))
     if above == 0:
         return None
-    share = 100.0 * above / values.size
-    percent = "less than 0.1" if share < 0.1 else f"{share:.1f}"
     return (
-        f"{percent} % of the film reads more than 1 % above the highest calibration dose, {highest_dose:g} Gy "
-        f"(up to {values.max():.2f} Gy). Those doses are extrapolated, and never more than "
+        f"{_percent(above, values.size)} % of the film reads more than 1 % above the highest calibration dose, "
+        f"{highest_dose:g} Gy (up to {values.max():.2f} Gy). Those doses are extrapolated, and never more than "
         f"{1.5 * highest_dose:g} Gy however dark the film is"
+    )
+
+
+def too_dark_note(film: FilmScan, dose: NDArray[np.floating], calibration: CalibrationResult) -> str | None:
+    """Say how much of a film is darker than the highest calibration dose but reads a lower dose, or None.
+
+    A fitted curve levels off at a pixel value ``s``. A pixel darker than ``s`` has no dose on the curve:
+    the solvers can give it 0 Gy, or some ordinary-looking dose, so ``above_calibration_note`` misses it.
+    A pixel counts when it is darker in all three channels than the curves at 1.5 times the highest
+    calibration dose, where the solvers stop, and its dose is still more than 10 % below the highest
+    calibration dose. The margins leave out noise on a film given a dose near the highest one.
+
+    Parameters:
+        film: The film as it was given to the solver.
+        dose: The dose map the solver returned, in Gy.
+        calibration: The fitted curves the solver used (``micke``, ``mayer``, ``weighted``, ``smoothed``).
+    """
+    highest_dose = calibration.dose_range[1]
+    too_dark = np.isfinite(dose) & (dose < 0.9 * highest_dose)
+    for channel in ("red", "green", "blue"):
+        too_dark &= getattr(film, channel) < calibration.params(channel).pixel(np.asarray(1.5 * highest_dose))
+    count = int(np.count_nonzero(too_dark))
+    if count == 0:
+        return None
+    return (
+        f"{_percent(count, dose.size)} % of the film is far darker than film given the highest calibration dose, "
+        f"{highest_dose:g} Gy, but reads less (down to {dose[too_dark].min():.2f} Gy). It is too dark for the "
+        f"calibration curves, so the dose shown there is wrong"
     )
 
 
