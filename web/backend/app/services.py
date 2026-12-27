@@ -226,7 +226,7 @@ def solve_dose(
 
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
-    from chromadose.core.utils import above_calibration_note
+    from chromadose.core.utils import above_calibration_note, too_dark_note
     from chromadose.methods import get_solver
 
     from app.preview import array_to_png_datauri
@@ -255,6 +255,9 @@ def solve_dose(
     range_note = above_calibration_note(dose, cal.result.dose_range[1])
     if range_note:
         notes.append(f"{range_note}.")
+    dark_note = too_dark_note(scan, dose, cal.result)
+    if dark_note:
+        notes.append(f"{dark_note}.")
     return {
         "method": result.method,
         "shape": [int(dose.shape[0]), int(dose.shape[1])],
