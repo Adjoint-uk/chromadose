@@ -124,6 +124,25 @@ class TestChannelCount:
         assert np.allclose(scan.blue, 0.2)
 
 
+class TestPages:
+    @pytest.mark.parametrize("pages", [2, 5])
+    def test_greyscale_pages_are_not_read_as_colours(self, tmp_path: Path, pages: int) -> None:
+        path = tmp_path / "pages.tif"
+        tifffile.imwrite(path, np.zeros((pages, 20, 30), dtype=np.uint16), photometric="minisblack")
+        with tifffile.TiffFile(path) as tif:
+            assert len(tif.pages) == pages
+        with pytest.raises(ValueError, match=rf"\({pages}, 20, 30\).*load_tiff_averaged"):
+            load_tiff(path)
+
+    @pytest.mark.parametrize("channels", [3, 4])
+    def test_channels_first_is_still_read(self, channels: int) -> None:
+        data = np.stack([np.full((20, 30), 1000 * (c + 1), dtype=np.uint16) for c in range(channels)])
+        scan = _array_to_film_scan(data, 72.0)
+        assert scan.shape == (20, 30)
+        for i, channel in enumerate((scan.red, scan.green, scan.blue)):
+            np.testing.assert_allclose(channel, 1000 * (i + 1) / 65535)
+
+
 def test_float_rgb_scale_is_shared_across_channels():
     """A float scan in 16-bit counts is scaled in every channel, even a dark one."""
     from chromadose.core.image import _array_to_film_scan
@@ -143,3 +162,47 @@ def test_float_rgb_in_unit_range_is_unchanged():
     data = np.full((3, 3, 3), 0.25, dtype=np.float32)
     scan = _array_to_film_scan(data, 72.0)
     np.testing.assert_allclose(scan.red, 0.25)
+
+
+class TestPixelTypes:
+    @pytest.mark.parametrize("dtype", [np.uint32, np.int16, np.bool_])
+    def test_unknown_scale_is_refused_by_name(self, dtype: type) -> None:
+        data = np.ones((20, 30, 3), dtype=dtype)
+        with pytest.raises(ValueError, match=np.dtype(dtype).name):
+            _array_to_film_scan(data, 72.0)
+        with pytest.raises(ValueError, match=np.dtype(dtype).name):
+            _array_to_film_scan(data[:, :, 0], 72.0)
+
+    def test_uint32_file_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "scan32.tif"
+        tifffile.imwrite(path, np.full((20, 30, 3), 2**32 - 1, dtype=np.uint32), photometric="rgb")
+        with pytest.raises(ValueError, match="uint32.*16-bit"):
+            load_tiff(path)
+
+    @pytest.mark.parametrize("value", [-5.0, 70000.0])
+    @pytest.mark.parametrize("channel", [0, 2])
+    def test_float_outside_16_bit_range_is_refused_with_the_value(self, value: float, channel: int) -> None:
+        data = np.full((20, 30, 3), 100.0, dtype=np.float32)
+        data[4, 5, channel] = value
+        with pytest.raises(ValueError, match=f"{value:g} is outside"):
+            _array_to_film_scan(data, 72.0)
+
+    @pytest.mark.parametrize(
+        ("dtype", "value", "expected"),
+        [
+            (np.uint8, 255, 1.0),
+            (np.uint16, 65535, 1.0),
+            (np.float32, 0.5, 0.5),
+            (np.float64, 65535.0, 1.0),
+        ],
+    )
+    def test_known_types_keep_their_scale(self, dtype: type, value: float, expected: float) -> None:
+        scan = _array_to_film_scan(np.full((20, 30, 3), value, dtype=dtype), 72.0)
+        np.testing.assert_allclose(scan.green, expected)
+
+    def test_nan_still_passes_through(self) -> None:
+        data = np.full((20, 30, 3), 0.5)
+        data[0, 0, 1] = np.nan
+        scan = _array_to_film_scan(data, 72.0)
+        assert np.isnan(scan.green[0, 0])
+        np.testing.assert_allclose(scan.red, 0.5)
