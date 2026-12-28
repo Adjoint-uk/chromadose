@@ -124,6 +124,25 @@ class TestChannelCount:
         assert np.allclose(scan.blue, 0.2)
 
 
+class TestPages:
+    @pytest.mark.parametrize("pages", [2, 5])
+    def test_greyscale_pages_are_not_read_as_colours(self, tmp_path: Path, pages: int) -> None:
+        path = tmp_path / "pages.tif"
+        tifffile.imwrite(path, np.zeros((pages, 20, 30), dtype=np.uint16), photometric="minisblack")
+        with tifffile.TiffFile(path) as tif:
+            assert len(tif.pages) == pages
+        with pytest.raises(ValueError, match=rf"\({pages}, 20, 30\).*load_tiff_averaged"):
+            load_tiff(path)
+
+    @pytest.mark.parametrize("channels", [3, 4])
+    def test_channels_first_is_still_read(self, channels: int) -> None:
+        data = np.stack([np.full((20, 30), 1000 * (c + 1), dtype=np.uint16) for c in range(channels)])
+        scan = _array_to_film_scan(data, 72.0)
+        assert scan.shape == (20, 30)
+        for i, channel in enumerate((scan.red, scan.green, scan.blue)):
+            np.testing.assert_allclose(channel, 1000 * (i + 1) / 65535)
+
+
 def test_float_rgb_scale_is_shared_across_channels():
     """A float scan in 16-bit counts is scaled in every channel, even a dark one."""
     from chromadose.core.image import _array_to_film_scan

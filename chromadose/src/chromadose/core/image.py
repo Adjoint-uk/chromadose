@@ -36,6 +36,10 @@ def load_tiff(path: str | Path) -> FilmScan:
 
     Returns:
         FilmScan with separated R, G, B channels and DPI metadata.
+
+    Raises:
+        ValueError: If the file does not hold one RGB or greyscale image, such as
+            a file with several greyscale pages.
     """
     path = Path(path)
     if not path.exists():
@@ -125,12 +129,18 @@ def _array_to_film_scan(data: NDArray, dpi: float | None) -> FilmScan:  # type: 
             red = _normalize(data[:, :, 0], peak)
             green = _normalize(data[:, :, 1], peak)
             blue = _normalize(data[:, :, 2], peak)
-        else:
+        elif data.shape[0] in (3, 4):
             # (C, H, W) layout — some scanners
             peak = _float_peak(data[:3])
             red = _normalize(data[0, :, :], peak)
             green = _normalize(data[1, :, :], peak)
             blue = _normalize(data[2, :, :], peak)
+        else:
+            raise ValueError(
+                f"Unsupported TIFF shape {data.shape}: {data.shape[0]} greyscale pages. "
+                "One RGB or greyscale image per file is needed. To average repeat scans, "
+                "save each as its own file and use load_tiff_averaged."
+            )
 
         return FilmScan(red=red, green=green, blue=blue, dpi=dpi, dpi_assumed=assumed)
 
