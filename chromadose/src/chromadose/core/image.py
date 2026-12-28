@@ -29,7 +29,8 @@ def load_tiff(path: str | Path) -> FilmScan:
     """Load a scanned TIFF image and return a FilmScan with normalized RGB channels.
 
     Handles 8-bit, 16-bit, and float TIFF images. Pixel values are normalized
-    to [0, 1] range.
+    to [0, 1] range. Other pixel types, and float values below 0 or above 65535,
+    raise ``ValueError``.
 
     Parameters:
         path: Path to a TIFF file (RGB, scanned film).
@@ -168,17 +169,29 @@ def _normalize(
 
     ``peak`` is the maximum over all colour channels of a float scan; it defaults
     to this channel's own maximum.
+
+    Raises:
+        ValueError: For a pixel type other than uint8, uint16 or float, and for a
+            float value below 0 or above 65535: their scale is not known.
     """
     if channel.dtype == np.uint16:
         return channel.astype(np.float64) / _UINT16_MAX
     elif channel.dtype == np.uint8:
         return channel.astype(np.float64) / 255.0
     elif np.issubdtype(channel.dtype, np.floating):
+        # NaN fails both comparisons, so it passes through
+        outside = channel[(channel < 0) | (channel > _UINT16_MAX)]
+        if outside.size:
+            raise ValueError(
+                f"Pixel value {outside[0]:g} is outside 0 to 65535, so the scan can't be scaled. "
+                "Save it as a 16-bit TIFF."
+            )
         if (channel.max() if peak is None else peak) > 1.0:
             return channel.astype(np.float64) / _UINT16_MAX
         return channel.astype(np.float64)
-    else:
-        return channel.astype(np.float64) / _UINT16_MAX
+    raise ValueError(
+        f"Unsupported pixel type {channel.dtype}: its scale is not known. Save the scan as a 16-bit TIFF."
+    )
 
 
 def _extract_dpi(tif: tifffile.TiffFile) -> float | None:
