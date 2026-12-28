@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `solve`, `batch-qa` and the web app say when part of a film reads above the highest calibration dose, how much of it and up to what dose. Such doses are extrapolated and stop at 1.5 times that dose, so a film given 40 Gy with a 7 Gy calibration reads 10.5 Gy; nothing said so. Doses do not change.
 - `py.typed`: an installed wheel now carries the package's type information, so mypy and editors type-check code that imports `chromadose` (#23).
 - `export-dicom --beam` and `export-sr --beam` choose a beam of `--rtplan` by number or name. Before, the first beam was always taken.
+- `chromadose calibrate` prints how well the curves fit: the root mean square residual of each channel, and the dose whose film is furthest from its curve, which shows a swapped film or a mistyped dose. `Calibration.residuals()` gives every value.
 
 ### Changed
 - Web app: the page footer says how uploaded data is handled, and `web/README.md` explains how to run your own copy behind your own login (#25).

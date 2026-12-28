@@ -185,8 +185,17 @@ class Calibration:
         ax.grid(True, alpha=0.3)
         return fig
 
+    def residuals(self) -> NDArray[np.floating]:
+        """Measured minus fitted pixel value, shape (n_doses, 3) for red, green and blue."""
+        fits = (self.result.red, self.result.green, self.result.blue)
+        fitted = [rational_function(self.cal_data.doses, p.r, p.s, p.t) for p in fits]
+        return self.cal_data.pixel_values - np.column_stack(fitted)
+
     def summary(self) -> str:
-        """Return a text summary of the calibration."""
+        """Return a text summary of the calibration and how well the curves fit it."""
+        residuals = self.residuals()
+        rms = np.sqrt(np.mean(residuals**2, axis=0))
+        worst, channel = np.unravel_index(np.argmax(np.abs(residuals)), residuals.shape)
         lines = [
             "Calibration Summary",
             "=" * 40,
@@ -198,5 +207,10 @@ class Calibration:
             f"  Red:   r={self.result.red.r:.6f}, s={self.result.red.s:.6f}, t={self.result.red.t:.6f}",
             f"  Green: r={self.result.green.r:.6f}, s={self.result.green.s:.6f}, t={self.result.green.t:.6f}",
             f"  Blue:  r={self.result.blue.r:.6f}, s={self.result.blue.s:.6f}, t={self.result.blue.t:.6f}",
+            "",
+            "Fit residuals (measured - fitted pixel value, 0-1 scale):",
+            f"  RMS:     red {rms[0]:.6f}, green {rms[1]:.6f}, blue {rms[2]:.6f}",
+            f"  Largest: {residuals[worst, channel]:+.6f} at {self.cal_data.doses[worst]:g} Gy "
+            f"({('red', 'green', 'blue')[channel]})",
         ]
         return "\n".join(lines)
