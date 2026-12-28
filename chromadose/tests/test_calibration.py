@@ -100,6 +100,35 @@ class TestCalibration:
         assert "Red:" in summary
 
 
+class TestResiduals:
+    @staticmethod
+    def _pixels() -> np.ndarray:
+        known = (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE)
+        return np.column_stack([rational_function(CALIBRATION_DOSES, p.r, p.s, p.t) for p in known])
+
+    def test_exact_curves_leave_nothing(self) -> None:
+        cal = Calibration(CalibrationData(doses=CALIBRATION_DOSES, pixel_values=self._pixels()))
+        assert cal.residuals().shape == (len(CALIBRATION_DOSES), 3)
+        np.testing.assert_allclose(cal.residuals(), 0, atol=1e-6)
+
+    @pytest.mark.parametrize("index", range(1, len(CALIBRATION_DOSES) - 1))
+    def test_summary_names_the_film_that_does_not_fit(self, index: int) -> None:
+        pixels = self._pixels()
+        pixels[index] += 0.02
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")  # the changed film may not darken
+            cal = Calibration(CalibrationData(doses=CALIBRATION_DOSES, pixel_values=pixels))
+        largest = next(line for line in cal.summary().splitlines() if "Largest" in line)
+        assert f" at {CALIBRATION_DOSES[index]:g} Gy " in largest
+
+    def test_summary_is_the_same_after_save_and_load(self, tmp_path: Path) -> None:
+        pixels = self._pixels()
+        pixels[2, 0] += 0.01
+        cal = Calibration(CalibrationData(doses=CALIBRATION_DOSES, pixel_values=pixels))
+        cal.save(tmp_path / "cal.json")
+        assert Calibration.load(tmp_path / "cal.json").summary() == cal.summary()
+
+
 class TestFromArraysValidation:
     def test_nan_pixel_raises(self) -> None:
         with pytest.raises(ValueError, match="row .*channel 1"):
