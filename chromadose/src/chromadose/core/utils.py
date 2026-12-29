@@ -75,6 +75,38 @@ def too_dark_note(film: FilmScan, dose: NDArray[np.floating], calibration: Calib
     )
 
 
+def grey_film_note(film: FilmScan, calibration: CalibrationResult) -> str | None:
+    """Say when a greyscale film meets a colour calibration, or a colour film a greyscale one; None if they match.
+
+    A greyscale file is read as three equal channels. Radiochromic film never gives equal channels in a colour
+    scan, so curves from colour scans turn such a film into an ordinary-looking wrong dose.
+
+    Parameters:
+        film: The film as loaded, before any lateral correction (which makes the channels differ).
+        calibration: The calibration it is solved with. One that holds no pixel values gives None.
+    """
+
+    def equal(values: NDArray[np.floating]) -> bool:
+        return bool(np.array_equal(values[..., 0], values[..., 1]) and np.array_equal(values[..., 0], values[..., 2]))
+
+    curves = calibration.cal_data.pixel_values
+    if not np.any(curves):
+        return None
+    # Fully black or white pixels are equal in any scan, so they say nothing.
+    film_is_grey = equal(film.rgb) and bool(np.any((film.red > 0) & (film.red < 1)))
+    if film_is_grey and not equal(curves):
+        return (
+            "The film is a greyscale scan (its red, green and blue are the same), but the calibration was made from "
+            "colour scans, so the dose is wrong. Scan the film in colour, with the settings used for the calibration"
+        )
+    if equal(curves) and not equal(film.rgb):
+        return (
+            "The film is a colour scan, but the calibration was made from greyscale scans, so the dose is wrong. "
+            "Make the calibration from colour scans, with the settings used for the film"
+        )
+    return None
+
+
 def roi_mean(
     channel: NDArray[np.floating],
     x: int,

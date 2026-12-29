@@ -226,7 +226,7 @@ def solve_dose(
 
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
-    from chromadose.core.utils import above_calibration_note, too_dark_note
+    from chromadose.core.utils import above_calibration_note, grey_film_note, too_dark_note
     from chromadose.methods import get_solver
 
     from app.preview import array_to_png_datauri
@@ -243,7 +243,8 @@ def solve_dose(
             solver = solver_cls()
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            scan = _apply_lateral(load_tiff(film_path), correction, lateral_origin_mm, lateral_axis)
+            loaded = load_tiff(film_path)
+            scan = _apply_lateral(loaded, correction, lateral_origin_mm, lateral_axis)
             result = solver.solve(scan, cal.result)
 
     # A note from load_tiff names the file, which here is a temporary one.
@@ -252,6 +253,9 @@ def solve_dose(
         notes.insert(0, f"The {method} method is experimental and not yet validated on real film.")
 
     dose = np.asarray(result.dose, dtype=np.float64)
+    grey_note = grey_film_note(loaded, cal.result)
+    if grey_note:
+        notes.append(f"{grey_note}.")
     range_note = above_calibration_note(dose, cal.result.dose_range[1])
     if range_note:
         notes.append(f"{range_note}.")

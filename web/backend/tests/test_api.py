@@ -101,6 +101,25 @@ class TestDosimetry:
         assert resp.status_code == 200, resp.text
         assert any("too dark for the calibration curves" in w for w in resp.json()["warnings"]) == warned
 
+    @pytest.mark.parametrize("grey", [False, True])
+    def test_solve_reports_a_greyscale_film(self, client, grey) -> None:  # type: ignore[no-untyped-def]
+        """The calibration is from colour scans, so a greyscale film reads a plausible wrong dose."""
+        film = uniform_film_bytes(3.0)
+        if grey:
+            buffer = io.BytesIO()
+            tifffile.imwrite(buffer, tifffile.imread(io.BytesIO(film))[..., 0], photometric="minisblack")
+            film = buffer.getvalue()
+        resp = client.post(
+            "/api/solve",
+            data={"method": "micke"},
+            files={
+                "film": ("film.tif", film, "image/tiff"),
+                "calibration": ("cal.json", json.dumps(_calibrate(client)).encode(), "application/json"),
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert any("greyscale scan" in w for w in resp.json()["warnings"]) == grey
+
     def test_solve_reports_a_scan_with_uneven_resolution(self, client) -> None:  # type: ignore[no-untyped-def]
         """One pixel size is used both ways, so distances down such a film are wrong: that must be said."""
         buffer = io.BytesIO()
