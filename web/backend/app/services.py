@@ -226,7 +226,7 @@ def solve_dose(
 
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
-    from chromadose.core.utils import above_calibration_note, too_dark_note
+    from chromadose.core.utils import above_calibration_note, grey_film_note, too_dark_note
     from chromadose.methods import get_solver
 
     from app.preview import array_to_png_datauri
@@ -235,7 +235,6 @@ def solve_dose(
         film, ".tif"
     ) as film_path:
         cal = Calibration.load(cal_path)
-        scan = load_tiff(film_path)
         correction = _load_lateral(lateral) if lateral else None
         solver_cls = get_solver(method)
         if method == "smoothed":
@@ -244,14 +243,19 @@ def solve_dose(
             solver = solver_cls()
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            scan = _apply_lateral(scan, correction, lateral_origin_mm, lateral_axis)
+            loaded = load_tiff(film_path)
+            scan = _apply_lateral(loaded, correction, lateral_origin_mm, lateral_axis)
             result = solver.solve(scan, cal.result)
 
-    notes = list(dict.fromkeys(str(w.message) for w in caught))
+    # A note from load_tiff names the file, which here is a temporary one.
+    notes = list(dict.fromkeys(str(w.message).replace(Path(film_path).name, "The film") for w in caught))
     if not METHODS[method]["validated"]:
         notes.insert(0, f"The {method} method is experimental and not yet validated on real film.")
 
     dose = np.asarray(result.dose, dtype=np.float64)
+    grey_note = grey_film_note(loaded, cal.result)
+    if grey_note:
+        notes.append(f"{grey_note}.")
     range_note = above_calibration_note(dose, cal.result.dose_range[1])
     if range_note:
         notes.append(f"{range_note}.")

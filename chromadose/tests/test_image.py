@@ -1,5 +1,6 @@
 """Tests for TIFF loading, in particular where the film's DPI comes from."""
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,20 @@ class TestFilmDpi:
         assert scan.dpi == pytest.approx(150.0, rel=1e-3)
         assert not scan.dpi_assumed
         assert scan.pixel_size_mm == pytest.approx(25.4 / 150, rel=1e-3)
+
+    def test_pixels_that_are_not_square_give_a_warning(self, tmp_path: Path) -> None:
+        """Only the resolution across was read, so distances down the film were wrong in silence."""
+        path = _write(tmp_path / "a.tif", resolution=(150, 75), resolutionunit="INCH")
+        with pytest.warns(UserWarning, match=r"a\.tif was scanned at 150 x 75 .*not square"):
+            assert load_tiff(path).dpi == pytest.approx(150.0)
+
+    @pytest.mark.parametrize("resolution", [(150, 150), (150, 150.3), (0, 150)])
+    def test_equal_or_missing_resolution_gives_no_warning(
+        self, tmp_path: Path, resolution: tuple[float, float]
+    ) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            load_tiff(_write(tmp_path / "a.tif", resolution=resolution, resolutionunit="INCH"))
 
     def test_no_resolution_is_assumed_72(self, tmp_path: Path) -> None:
         """tifffile writes 1/1 with unit NONE by default; that used to read as 1 dpi (25.4 mm)."""
@@ -141,6 +156,35 @@ class TestPages:
         assert scan.shape == (20, 30)
         for i, channel in enumerate((scan.red, scan.green, scan.blue)):
             np.testing.assert_allclose(channel, 1000 * (i + 1) / 65535)
+
+
+class TestColourKinds:
+    """A file whose numbers are not RGB used to be read as if they were, with no message."""
+
+    @pytest.mark.parametrize(
+        ("kind", "channels", "name"),
+        [("miniswhite", 1, "0 as white"), ("separated", 4, "CMYK"), ("ycbcr", 3, "YCbCr"), ("cielab", 3, "CIELAB")],
+    )
+    def test_other_colours_are_refused(self, tmp_path: Path, kind: str, channels: int, name: str) -> None:
+        path = tmp_path / "scan.tif"
+        shape = (8, 10) if channels == 1 else (8, 10, channels)
+        tifffile.imwrite(path, np.full(shape, 90, np.uint8), photometric=kind)
+        with pytest.raises(ValueError, match=f"{name}.*48-bit RGB"):
+            load_tiff(path)
+
+    def test_a_palette_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "scan.tif"
+        colormap = np.zeros((3, 256), np.uint16)
+        tifffile.imwrite(path, np.full((8, 10), 3, np.uint8), photometric="palette", colormap=colormap)
+        with pytest.raises(ValueError, match="palette colour"):
+            load_tiff(path)
+
+    def test_rgb_with_alpha_is_still_read(self, tmp_path: Path) -> None:
+        path = tmp_path / "scan.tif"
+        data = np.full((8, 10, 4), [200, 120, 60, 255], np.uint8)
+        tifffile.imwrite(path, data, photometric="rgb", extrasamples=["unassalpha"])
+        scan = load_tiff(path)
+        assert [round(float(c.mean()) * 255) for c in (scan.red, scan.green, scan.blue)] == [200, 120, 60]
 
 
 def test_float_rgb_scale_is_shared_across_channels():
