@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -67,7 +68,17 @@ def load_tiff(path: str | Path) -> FilmScan:
         data = tif.asarray()
         # Extract DPI from TIFF tags if available
         dpi = _extract_dpi(tif)
+        uneven = _uneven_resolution(tif)
 
+    if uneven is not None:
+        across, down = uneven
+        warnings.warn(
+            f"{path.name} was scanned at {across:g} x {down:g} pixels per unit, so its pixels are not square. "
+            "Distances down the film, and so gamma and DICOM exports, will be wrong. "
+            "Scan it again with the same resolution both ways.",
+            UserWarning,
+            stacklevel=2,
+        )
     return _array_to_film_scan(data, dpi)
 
 
@@ -224,6 +235,25 @@ def _normalize(
     raise ValueError(
         f"Unsupported pixel type {channel.dtype}: its scale is not known. Save the scan as a 16-bit TIFF."
     )
+
+
+def _uneven_resolution(tif: tifffile.TiffFile) -> tuple[float, float] | None:
+    """The file's (across, down) resolution if the two differ, else None.
+
+    A FilmScan has one pixel size, taken from the resolution across. The ratio also
+    counts when the unit is "none", where it is the shape of a pixel.
+    """
+    page = tif.pages[0]
+    if not isinstance(page, tifffile.TiffPage):
+        return None
+    try:
+        (xn, xd), (yn, yd) = page.tags["XResolution"].value, page.tags["YResolution"].value
+        across, down = float(xn) / float(xd), float(yn) / float(yd)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    if across <= 0 or down <= 0 or np.isclose(across, down, rtol=_DPI_RTOL):
+        return None
+    return across, down
 
 
 def _extract_dpi(tif: tifffile.TiffFile) -> float | None:
