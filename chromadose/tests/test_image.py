@@ -1,5 +1,6 @@
 """Tests for TIFF loading, in particular where the film's DPI comes from."""
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -31,6 +32,20 @@ class TestFilmDpi:
         assert scan.dpi == pytest.approx(150.0, rel=1e-3)
         assert not scan.dpi_assumed
         assert scan.pixel_size_mm == pytest.approx(25.4 / 150, rel=1e-3)
+
+    def test_pixels_that_are_not_square_give_a_warning(self, tmp_path: Path) -> None:
+        """Only the resolution across was read, so distances down the film were wrong in silence."""
+        path = _write(tmp_path / "a.tif", resolution=(150, 75), resolutionunit="INCH")
+        with pytest.warns(UserWarning, match=r"a\.tif was scanned at 150 x 75 .*not square"):
+            assert load_tiff(path).dpi == pytest.approx(150.0)
+
+    @pytest.mark.parametrize("resolution", [(150, 150), (150, 150.3), (0, 150)])
+    def test_equal_or_missing_resolution_gives_no_warning(
+        self, tmp_path: Path, resolution: tuple[float, float]
+    ) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            load_tiff(_write(tmp_path / "a.tif", resolution=resolution, resolutionunit="INCH"))
 
     def test_no_resolution_is_assumed_72(self, tmp_path: Path) -> None:
         """tifffile writes 1/1 with unit NONE by default; that used to read as 1 dpi (25.4 mm)."""

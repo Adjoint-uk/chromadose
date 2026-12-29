@@ -235,7 +235,6 @@ def solve_dose(
         film, ".tif"
     ) as film_path:
         cal = Calibration.load(cal_path)
-        scan = load_tiff(film_path)
         correction = _load_lateral(lateral) if lateral else None
         solver_cls = get_solver(method)
         if method == "smoothed":
@@ -244,10 +243,11 @@ def solve_dose(
             solver = solver_cls()
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            scan = _apply_lateral(scan, correction, lateral_origin_mm, lateral_axis)
+            scan = _apply_lateral(load_tiff(film_path), correction, lateral_origin_mm, lateral_axis)
             result = solver.solve(scan, cal.result)
 
-    notes = list(dict.fromkeys(str(w.message) for w in caught))
+    # A note from load_tiff names the file, which here is a temporary one.
+    notes = list(dict.fromkeys(str(w.message).replace(Path(film_path).name, "The film") for w in caught))
     if not METHODS[method]["validated"]:
         notes.insert(0, f"The {method} method is experimental and not yet validated on real film.")
 
