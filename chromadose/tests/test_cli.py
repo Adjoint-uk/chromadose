@@ -1,7 +1,10 @@
 """Tests for the CLI module."""
 
+import argparse
 import csv
 import importlib.util
+import re
+import shlex
 import tempfile
 from pathlib import Path
 
@@ -1071,3 +1074,59 @@ class TestLocalGamma:
         dose = np.load(outdir / "film_dose.npy")
         rate = gamma_2d(reference, dose, pixel_size_mm=5.0, dose_criteria_is_global=not local).pass_rate
         assert f"gamma {label}: {rate * 100:.1f}% pass" in capsys.readouterr().out
+
+
+def _documented_parser(monkeypatch: pytest.MonkeyPatch) -> argparse.ArgumentParser:
+    """The parser that main() builds, taken before it reads any arguments."""
+    built: list[argparse.ArgumentParser] = []
+
+    def capture(self: argparse.ArgumentParser, args: object = None, namespace: object = None) -> None:
+        built.append(self)
+        raise SystemExit(0)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(argparse.ArgumentParser, "parse_args", capture)
+        with pytest.raises(SystemExit):
+            main([])
+    return built[0]
+
+
+def _subcommands(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    action = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    return dict(action.choices)
+
+
+def _long_options(parser: argparse.ArgumentParser) -> set[str]:
+    return {o for a in parser._actions for o in a.option_strings if o.startswith("--")} - {"--help"}
+
+
+class TestCliDocs:
+    """docs/cli.md against the parser, so that a new option can't be left out."""
+
+    TEXT = (Path(__file__).parents[1] / "docs" / "cli.md").read_text(encoding="utf-8")
+
+    def test_every_option_is_documented(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        parser = _documented_parser(monkeypatch)
+        # Text before the first command (shared options) counts for every command.
+        shared, *sections = re.split(r"^### `chromadose (?=[\w-]+`$)", self.TEXT, flags=re.M)
+        by_command = {section.partition("`")[0]: section for section in sections}
+        missing = sorted(_long_options(parser) - self._options_in(shared))
+        for name, sub in _subcommands(parser).items():
+            assert name in by_command, f"docs/cli.md has no section for {name}"
+            documented = self._options_in(shared) | self._options_in(by_command[name])
+            missing += sorted(f"{name} {option}" for option in _long_options(sub) - documented)
+        assert not missing, f"not in docs/cli.md: {missing}"
+
+    def test_every_example_parses(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        commands = _subcommands(_documented_parser(monkeypatch))
+        blocks = re.findall(r"^```bash\n(.*?)^```", self.TEXT, flags=re.M | re.S)
+        assert len(blocks) >= len(commands)
+        for block in blocks:
+            program, name, *args = shlex.split(block.replace("\\\n", " "))
+            assert program == "chromadose"
+            commands[name].parse_args(args)  # SystemExit if the example is wrong
+
+    @staticmethod
+    def _options_in(text: str) -> set[str]:
+        # Whole names: --lateral must not be found in --lateral-axis.
+        return set(re.findall(r"(?<![\w-])--[a-z][a-z-]*", text))

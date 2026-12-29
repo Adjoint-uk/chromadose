@@ -1,6 +1,31 @@
 # Command Line Interface
 
-chromadose provides a CLI for the full dosimetry pipeline.
+chromadose provides a CLI for the full dosimetry pipeline. `chromadose --version` prints the installed version, and
+`chromadose COMMAND --help` lists a command's options.
+
+## Shared options
+
+These mean the same in every command that takes them:
+
+- `-o`, `--output`: the file to write. Without it, `calibrate` writes `calibration.json`, `lateral-fit` `lateral.json`,
+  `solve` `dose.npy`, `report` `report.pdf`, `export-dicom` `dose.dcm` and `export-sr` `qa_sr.dcm`. `gamma` saves its map only
+  if you give this option.
+- `--pixel-size`: pixel size in mm. It is 25.4 divided by the scan DPI, so 0.169 at 150 dpi. A `.npy` file carries no
+  scale: without this option 1 mm is assumed, with a warning. `batch-qa` reads it from each TIFF instead.
+- `--criteria`: dose difference in % and distance to agreement in mm, such as `3/3` (default) or `2/2`.
+- `--threshold`: leave out points below this percentage of the maximum reference dose (default 10).
+- `--local`: local gamma, where the dose criterion is a percentage of the reference dose at each point. The default is
+  global gamma, a percentage of the maximum reference dose. Local gamma is stricter where the dose is low.
+- `--lateral`: the file written by `lateral-fit`, to apply a [lateral scanner correction](methods/lateral.md) to every film
+  first. `--lateral-origin-mm` is the position of the film's first pixel in mm from the bed centre (default: film centred
+  on the bed) and `--lateral-axis` the image axis across the bed (`1`, columns, by default).
+
+`gamma`, `report`, `batch-qa` and `export-sr` take the gamma options (`--criteria`, `--threshold`, `--local`);
+`calibrate`, `solve` and `batch-qa` take the lateral ones. For example:
+
+```bash
+chromadose gamma --measured dose.npy --reference tps_dose.npy --pixel-size 0.353 --criteria 2/2 --local
+```
 
 ## Commands
 
@@ -16,6 +41,8 @@ chromadose calibrate \
 ```
 
 Pass `--lateral lateral.json` (and `--lateral-origin-mm` if the films were not centred on the bed) to apply a [lateral scanner correction](methods/lateral.md) before the ROI means are taken.
+
+`--dpi` is ignored and will be removed in 1.0.
 
 ### `chromadose lateral-fit`
 
@@ -111,6 +138,9 @@ chromadose report \
 its dose range and says how much of the film reads above the highest
 calibration dose.
 
+Without `--reference` the report has no gamma page. `--method` names the solving method in the report (default `micke`);
+it does not change the dose.
+
 ### `chromadose batch-qa`
 
 Solve many treatment films with a shared calibration and, optionally,
@@ -140,6 +170,16 @@ chromadose batch-qa *.tif \
   --outdir batch_qa_out
 ```
 
+A film in a coronal plane, 50 mm along the patient y axis:
+
+```bash
+chromadose batch-qa film.tif \
+  --cal calibration.json \
+  --ref tps_dose.dcm \
+  --ref-plane coronal \
+  --ref-position-mm 50
+```
+
 Options:
 
 - `--cal`: calibration JSON (required)
@@ -147,8 +187,11 @@ Options:
 - `--ref`: shared reference dose, either a NumPy `.npy` array (already on the
   film grid) or a DICOM RT Dose file (resampled to the film grid, using the
   maximum-dose slice). Omit to solve without gamma analysis.
-- `--criteria`, `--threshold`, `--pixel-size`: gamma parameters (as in
-  `chromadose gamma`)
+- `--ref-plane`, `--ref-position-mm`: the plane the film lay in, for a DICOM `--ref` that holds a dose volume: `axial`,
+  `coronal` or `sagittal`, and its patient coordinate in mm (z for axial, y for coronal, x for sagittal). Give both. A film
+  lying across a beam from above is coronal. Default: the axial slice with the highest dose
+- `--film-origin-mm`: where the film lay in the patient (see the note above)
+- `--criteria`, `--threshold`, `--local`, `--pixel-size`: gamma parameters (see [Shared options](#shared-options))
 - `--align-mm`: as in `chromadose gamma`. Adds `dx_mm`, `dy_mm` and `angle_deg` to `summary.csv` and saves each moved
   reference as `FILM_reference.npy`
 - `--outdir`: output directory (default `batch_qa_out`)
@@ -179,7 +222,8 @@ DICOM-aware TPS). 2D dose maps are written as a single-frame export; 3D arrays
 `(n_slices, H, W)` are written as a multi-frame dose volume. Pass `--rtplan
 plan.dcm` to refer to the plan that gave the dose, which DICOM requires. If one
 beam gave it, add `--beam` with the beam's number or name. RT Dose has no place
-for beam angles: they are in the plan, and `export-sr` can report them. Requires the `dicom` extra (`pip install chromadose[dicom]`).
+for beam angles: they are in the plan, and `export-sr` can report them. `--patient` is the patient's name and
+`--patient-id` the ID. Requires the `dicom` extra (`pip install chromadose[dicom]`).
 
 ### `chromadose export-sr`
 
@@ -206,7 +250,7 @@ Pass `--study-uid` / `--series-uid` to place the report in an existing clinical
 study/series in PACS; otherwise fresh UIDs are generated. Pass `--rtplan
 plan.dcm` to add a "Beam geometry" section with a treatment beam's IEC 61217
 angles: the first beam's, or those of the beam given with `--beam` (number or
-name).
+name). `--patient` is the patient's name and `--patient-id` the ID. `--method` and `--film-type` are recorded as given.
 
 The written document can be read back with `chromadose.io.read_dicom_sr` (a
 flat `{concept: value}` dict) or by any DICOM SR viewer. Requires the `dicom`
