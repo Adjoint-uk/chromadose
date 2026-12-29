@@ -101,6 +101,23 @@ class TestDosimetry:
         assert resp.status_code == 200, resp.text
         assert any("too dark for the calibration curves" in w for w in resp.json()["warnings"]) == warned
 
+    def test_solve_reports_a_scan_with_uneven_resolution(self, client) -> None:  # type: ignore[no-untyped-def]
+        """One pixel size is used both ways, so distances down such a film are wrong: that must be said."""
+        buffer = io.BytesIO()
+        film = np.full((16, 16, 3), 0.5, dtype=np.float32)
+        tifffile.imwrite(buffer, film, photometric="rgb", resolution=(150, 75), resolutionunit="INCH")
+        resp = client.post(
+            "/api/solve",
+            data={"method": "micke"},
+            files={
+                "film": ("film.tif", buffer.getvalue(), "image/tiff"),
+                "calibration": ("cal.json", json.dumps(_calibrate(client)).encode(), "application/json"),
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        notes = [w for w in resp.json()["warnings"] if "not square" in w]
+        assert len(notes) == 1 and notes[0].startswith("The film was scanned at 150 x 75")
+
     def test_solve_rejects_unknown_method(self, client) -> None:  # type: ignore[no-untyped-def]
         cal = _calibrate(client)
         resp = client.post(
