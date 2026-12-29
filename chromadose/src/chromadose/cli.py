@@ -310,6 +310,15 @@ def _warn_too_dark(path: str, film: FilmScan, dose: NDArray[np.floating], calibr
         print(f"Warning: {path}: {note}", file=sys.stderr)
 
 
+def _warn_grey_film(path: str, film: FilmScan, calibration: CalibrationResult) -> None:
+    """Say on stderr when only one of the film and the calibration is greyscale."""
+    from chromadose.core.utils import grey_film_note
+
+    note = grey_film_note(film, calibration)
+    if note:
+        print(f"Warning: {path}: {note}", file=sys.stderr)
+
+
 def _load_film(path: str) -> FilmScan:
     """Load a film scan, naming the file if it is not a readable image."""
     from chromadose.core.image import load_tiff
@@ -426,7 +435,8 @@ def _cmd_solve(args: argparse.Namespace) -> int:
         method_cal = _load_method_calibration(args.cal, args.method)
         if method_cal is None:
             return 2
-        film = _apply_lateral(_load_film(args.film), args)
+        scan = _load_film(args.film)
+        film = _apply_lateral(scan, args)
         solver = make_solver(args.method, method_cal)
         try:
             calibration = _support_calibration(method_cal)
@@ -437,7 +447,8 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     else:
         try:
             cal = Calibration.load(args.cal)
-            film = _apply_lateral(_load_film(args.film), args)
+            scan = _load_film(args.film)
+            film = _apply_lateral(scan, args)
             solver = get_solver(args.method)()
             calibration = cal.result
             result = solver.solve(film, calibration)
@@ -451,6 +462,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
     print(f"  Shape: {result.shape}")
     print(f"  Max dose: {np.max(result.dose):.3f} Gy")
     print(f"  Mean dose: {np.mean(result.dose):.3f} Gy")
+    _warn_grey_film(args.film, scan, calibration)
     _warn_above_calibration(args.film, result.dose, calibration)
     if args.method not in _CAL_FILE_METHODS:
         _warn_too_dark(args.film, film, result.dose, calibration)
@@ -900,8 +912,10 @@ def _cmd_batch_qa(args: argparse.Namespace) -> int:
         # Wrap the whole per-film pipeline so a failure in any step (load,
         # solve, resample, gamma, save) is reported and the batch continues.
         try:
-            film = _apply_lateral(load_tiff(film_path), args)
+            scan = load_tiff(film_path)
+            film = _apply_lateral(scan, args)
             result = solver.solve(film, cal.result)
+            _warn_grey_film(film_path, scan, cal.result)
             _warn_above_calibration(film_path, result.dose, cal.result)
             _warn_too_dark(film_path, film, result.dose, cal.result)
             # Each film's own scale unless overridden; scans can differ in DPI.
