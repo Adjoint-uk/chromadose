@@ -143,6 +143,35 @@ class TestPages:
             np.testing.assert_allclose(channel, 1000 * (i + 1) / 65535)
 
 
+class TestColourKinds:
+    """A file whose numbers are not RGB used to be read as if they were, with no message."""
+
+    @pytest.mark.parametrize(
+        ("kind", "channels", "name"),
+        [("miniswhite", 1, "0 as white"), ("separated", 4, "CMYK"), ("ycbcr", 3, "YCbCr"), ("cielab", 3, "CIELAB")],
+    )
+    def test_other_colours_are_refused(self, tmp_path: Path, kind: str, channels: int, name: str) -> None:
+        path = tmp_path / "scan.tif"
+        shape = (8, 10) if channels == 1 else (8, 10, channels)
+        tifffile.imwrite(path, np.full(shape, 90, np.uint8), photometric=kind)
+        with pytest.raises(ValueError, match=f"{name}.*48-bit RGB"):
+            load_tiff(path)
+
+    def test_a_palette_is_refused(self, tmp_path: Path) -> None:
+        path = tmp_path / "scan.tif"
+        colormap = np.zeros((3, 256), np.uint16)
+        tifffile.imwrite(path, np.full((8, 10), 3, np.uint8), photometric="palette", colormap=colormap)
+        with pytest.raises(ValueError, match="palette colour"):
+            load_tiff(path)
+
+    def test_rgb_with_alpha_is_still_read(self, tmp_path: Path) -> None:
+        path = tmp_path / "scan.tif"
+        data = np.full((8, 10, 4), [200, 120, 60, 255], np.uint8)
+        tifffile.imwrite(path, data, photometric="rgb", extrasamples=["unassalpha"])
+        scan = load_tiff(path)
+        assert [round(float(c.mean()) * 255) for c in (scan.red, scan.green, scan.blue)] == [200, 120, 60]
+
+
 def test_float_rgb_scale_is_shared_across_channels():
     """A float scan in 16-bit counts is scaled in every channel, even a dark one."""
     from chromadose.core.image import _array_to_film_scan

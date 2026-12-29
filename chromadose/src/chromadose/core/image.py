@@ -24,6 +24,21 @@ _RESUNIT_INCH = 2
 _RESUNIT_CENTIMETER = 3
 _CM_PER_INCH = 2.54
 
+# TIFF colour kinds (PhotometricInterpretation, tag 262) whose numbers are not red, green and
+# blue brightness, or grey brightness with 0 as black. Read as if they were, they give a wrong dose.
+_UNREADABLE_COLOURS = {
+    0: "greyscale with 0 as white",
+    3: "palette colour",
+    5: "CMYK",
+    6: "YCbCr",
+    8: "CIELAB",
+    9: "ICCLAB",
+    10: "ITULAB",
+}
+_YCBCR = 6
+# tifffile turns YCbCr into RGB when it decodes JPEG (old style, current, and lossy DNG).
+_JPEG_COMPRESSIONS = (6, 7, 34892)
+
 
 def load_tiff(path: str | Path) -> FilmScan:
     """Load a scanned TIFF image and return a FilmScan with normalized RGB channels.
@@ -40,13 +55,15 @@ def load_tiff(path: str | Path) -> FilmScan:
 
     Raises:
         ValueError: If the file does not hold one RGB or greyscale image, such as
-            a file with several greyscale pages.
+            a file with several greyscale pages, or holds its colours in another
+            form, such as CMYK or a palette.
     """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"TIFF file not found: {path}")
 
     with tifffile.TiffFile(path) as tif:
+        _check_colours(tif)
         data = tif.asarray()
         # Extract DPI from TIFF tags if available
         dpi = _extract_dpi(tif)
@@ -95,6 +112,21 @@ def load_tiff_averaged(paths: list[str | Path]) -> FilmScan:
         dpi=scans[0].dpi,
         dpi_assumed=any(s.dpi_assumed for s in scans),
     )
+
+
+def _check_colours(tif: tifffile.TiffFile) -> None:
+    """Raise ``ValueError`` if the file's numbers are not RGB or black-is-zero greyscale."""
+    page = tif.pages[0]
+    if not isinstance(page, tifffile.TiffPage):
+        return
+    kind = int(page.photometric)
+    if kind == _YCBCR and int(page.compression) in _JPEG_COMPRESSIONS:
+        return
+    if kind in _UNREADABLE_COLOURS:
+        raise ValueError(
+            f"The TIFF is {_UNREADABLE_COLOURS[kind]}, not RGB. Scan the film again as 48-bit RGB with colour "
+            "correction off: converting the file changes the pixel values the dose is calculated from."
+        )
 
 
 def _array_to_film_scan(data: NDArray, dpi: float | None) -> FilmScan:  # type: ignore[type-arg]
