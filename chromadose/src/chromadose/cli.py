@@ -1122,7 +1122,7 @@ def _cmd_plan_geometry(args: argparse.Namespace) -> int:
     print(f"  {'#':>3}  {'name':<14} {'gantry':>7} {'coll':>7} {'couch':>7}  energy")
     for b in beams:
         number = b.beam_number if b.beam_number is not None else "-"
-        energy = f"{b.beam_energy_mv:g} MV" if b.beam_energy_mv is not None else "-"
+        energy = f"{b.beam_energy_mv:g} {b.energy_unit}" if b.beam_energy_mv is not None else "-"
         print(
             f"  {number:>3}  {b.beam_name:<14} "
             f"{b.gantry_angle:>7.1f} {b.collimator_angle:>7.1f} {b.couch_angle:>7.1f}  {energy}"
