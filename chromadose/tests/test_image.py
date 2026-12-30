@@ -250,3 +250,44 @@ class TestPixelTypes:
         scan = _array_to_film_scan(data, 72.0)
         assert np.isnan(scan.green[0, 0])
         np.testing.assert_allclose(scan.red, 0.5)
+
+
+class TestIgnoredParts:
+    """A file can say more than a FilmScan follows; it used to be left out without a word."""
+
+    @staticmethod
+    def _pages(path: Path, *shapes: tuple[int, int], **last: object) -> Path:
+        with tifffile.TiffWriter(path) as tif:
+            for i, shape in enumerate(shapes):
+                extra = last if i == len(shapes) - 1 else {}
+                tif.write(np.full((*shape, 3), 1000 * (i + 1), np.uint16), photometric="rgb", **extra)
+        return path
+
+    @pytest.mark.parametrize("second", [(8, 8), (6, 5)])
+    def test_further_pages_give_a_warning(self, tmp_path: Path, second: tuple[int, int]) -> None:
+        path = self._pages(tmp_path / "a.tif", (8, 8), second)
+        with pytest.warns(UserWarning, match=r"a\.tif has 2 pages, and only the first is read"):
+            scan = load_tiff(path)
+        assert scan.shape == (8, 8)
+        assert scan.red.max() == pytest.approx(1000 / 65535)
+
+    def test_a_preview_gives_no_warning(self, tmp_path: Path) -> None:
+        path = self._pages(tmp_path / "a.tif", (8, 8), (4, 4), subfiletype=1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            load_tiff(path)
+
+    def test_colours_in_separate_planes_give_no_warning(self, tmp_path: Path) -> None:
+        path = tmp_path / "a.tif"
+        tifffile.imwrite(path, np.zeros((3, 8, 8), np.uint16), photometric="rgb", planarconfig="separate")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            load_tiff(path)
+
+    def test_orientation(self, tmp_path: Path) -> None:
+        turned = _write(tmp_path / "a.tif", extratags=[(274, "H", 1, 6, True)])
+        with pytest.warns(UserWarning, match=r"a\.tif asks .* turned by 90 degrees \(TIFF Orientation 6\)"):
+            load_tiff(turned)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            load_tiff(_write(tmp_path / "b.tif", extratags=[(274, "H", 1, 1, True)]))

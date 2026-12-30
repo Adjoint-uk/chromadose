@@ -347,6 +347,9 @@ def _load_npy(path: str) -> NDArray[np.floating] | None:
     except (OSError, ValueError, EOFError) as exc:
         print(f"Error: cannot read {path} as a NumPy .npy file: {exc}", file=sys.stderr)
         return None
+    if array.size == 0:
+        print(f"Error: {path} is empty (shape {array.shape})", file=sys.stderr)
+        return None
     if not (np.issubdtype(array.dtype, np.number) and not np.issubdtype(array.dtype, np.complexfloating)):
         print(f"Error: {path} must hold real numbers, got dtype {array.dtype}", file=sys.stderr)
         return None
@@ -1031,6 +1034,13 @@ def _cmd_export_dicom(args: argparse.Namespace) -> int:
     if dose.ndim not in (2, 3):
         print(f"Error: {args.dose} must be a 2-D or 3-D dose map, got shape {dose.shape}", file=sys.stderr)
         return 1
+    if not np.all(np.isfinite(dose)):
+        print(
+            f"Error: {args.dose} contains NaN or infinite values, which RT Dose cannot store. "
+            "Cut the film's edges off, or give those pixels a dose.",
+            file=sys.stderr,
+        )
+        return 1
     px = _pixel_size(args)
     geometry = _geometry_from_rtplan(args.rtplan, args.beam) if args.beam is not None else None
     if geometry is not None and (geometry.beam_number is None or geometry.fraction_group_number is None):
@@ -1075,6 +1085,20 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
     measured = _load_npy(args.measured)
     if measured is None:
         return 1
+    if measured.ndim != 2:
+        print(f"Error: {args.measured} must be a 2-D dose map, got shape {measured.shape}", file=sys.stderr)
+        return 1
+    # NaN marks pixels without a dose, such as those outside the film.
+    has_dose = np.isfinite(measured)
+    if not has_dose.any():
+        print(f"Error: {args.measured} holds no dose: every value is NaN or infinite", file=sys.stderr)
+        return 1
+    if not has_dose.all():
+        print(
+            f"Warning: {args.measured}: {np.count_nonzero(~has_dose)} of {measured.size} pixels are NaN or "
+            "infinite; the maximum and mean dose leave them out",
+            file=sys.stderr,
+        )
 
     gamma_result = None
     if args.reference:
@@ -1086,8 +1110,8 @@ def _cmd_export_sr(args: argparse.Namespace) -> int:
     save_dicom_sr(
         args.output,
         gamma_result=gamma_result,
-        max_dose_gy=float(np.max(measured)),
-        mean_dose_gy=float(np.mean(measured)),
+        max_dose_gy=float(np.max(measured[has_dose])),
+        mean_dose_gy=float(np.mean(measured[has_dose])),
         method=args.method,
         film_type=args.film_type,
         patient_name=args.patient,
@@ -1122,7 +1146,7 @@ def _cmd_plan_geometry(args: argparse.Namespace) -> int:
     print(f"  {'#':>3}  {'name':<14} {'gantry':>7} {'coll':>7} {'couch':>7}  energy")
     for b in beams:
         number = b.beam_number if b.beam_number is not None else "-"
-        energy = f"{b.beam_energy_mv:g} MV" if b.beam_energy_mv is not None else "-"
+        energy = f"{b.beam_energy_mv:g} {b.energy_unit}" if b.beam_energy_mv is not None else "-"
         print(
             f"  {number:>3}  {b.beam_name:<14} "
             f"{b.gantry_angle:>7.1f} {b.collimator_angle:>7.1f} {b.couch_angle:>7.1f}  {energy}"

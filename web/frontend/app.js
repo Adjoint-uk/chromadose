@@ -1054,7 +1054,7 @@
             fmt(b.gantry_angle, 1),
             fmt(b.collimator_angle, 1),
             fmt(b.couch_angle, 1),
-            b.beam_energy_mv === null ? "–" : b.beam_energy_mv + " MV"
+            b.beam_energy_mv === null ? "–" : b.beam_energy_mv + " " + b.beam_energy_unit
           ].forEach(function (v) {
             var td = document.createElement("td");
             td.textContent = v;

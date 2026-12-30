@@ -207,7 +207,10 @@ def save_dicom_sr(
         )
         if geometry.beam_energy_mv is not None:
             geo_children.append(
-                _num_item("CD034", "Beam energy", float(geometry.beam_energy_mv), "MV", "megavolt")
+                _num_item(
+                    "CD034", "Beam energy", float(geometry.beam_energy_mv), geometry.energy_unit,
+                    "megavolt" if geometry.energy_unit == "MV" else "megaelectronvolt",
+                )
             )
         children.append(_container("CD039", "Beam geometry", geo_children))
 
