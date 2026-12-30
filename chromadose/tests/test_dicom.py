@@ -6,6 +6,7 @@ skipped when it is unavailable.
 """
 
 import importlib.util
+import warnings
 
 import numpy as np
 import pytest
@@ -679,3 +680,41 @@ def test_slice_positions_and_orientation_are_read(tmp_path, offsets, expected) -
     rt = load_dicom_dose(path)
     assert rt.slice_positions_mm == expected
     assert rt.orientation == (-1, 0, 0, 0, -1, 0)
+
+
+@requires_pydicom
+class TestDoseType:
+    """Film measures physical dose; RT Dose can also hold a biological dose or a difference."""
+
+    @staticmethod
+    def _file(tmp_path, dose_type):  # type: ignore[no-untyped-def]
+        import pydicom
+
+        path = tmp_path / "dose.dcm"
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            save_dicom_dose(np.full((4, 4), 2.0), path)
+        ds = pydicom.dcmread(str(path))
+        if dose_type is None:
+            del ds.DoseType
+        else:
+            ds.DoseType = dose_type
+        ds.save_as(str(path))
+        return path
+
+    def test_difference_is_refused(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
+        with pytest.raises(ValueError, match="DoseType ERROR"):
+            load_dicom_dose(self._file(tmp_path, "ERROR"))
+
+    @pytest.mark.parametrize("dose_type", ["EFFECTIVE", "CODED"])
+    def test_other_dose_gives_a_warning(self, tmp_path, dose_type) -> None:  # type: ignore[no-untyped-def]
+        path = self._file(tmp_path, dose_type)
+        with pytest.warns(UserWarning, match=f"DoseType {dose_type}"):
+            assert load_dicom_dose(path).dose.max() == pytest.approx(2.0)
+
+    @pytest.mark.parametrize("dose_type", ["PHYSICAL", "", None])
+    def test_physical_or_missing_is_silent(self, tmp_path, dose_type) -> None:  # type: ignore[no-untyped-def]
+        path = self._file(tmp_path, dose_type)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            load_dicom_dose(path)
