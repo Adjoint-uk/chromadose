@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--pixel-size` must be a positive number and `--threshold` a percentage, checked before anything is read. Before, `export-dicom --pixel-size -0.35` wrote an RT Dose file with a negative pixel spacing, and `gamma` ended in a traceback. `save_dicom_dose` raises `ValueError` for such a spacing. `batch-qa` with a missing calibration file gives a one-line error.
 - Documentation: the method comparison has an accuracy column from one measured film, and says that the ANN needs many calibration doses (#3). The quick start gives gamma and the report the film's pixel size; without it they assume 1 mm. The `ann-gpu` extra is no longer advertised: it installs PyTorch, which nothing in chromadose uses.
 - Web app: a file that is not DICOM gives a clear message in the RT Plan geometry tool instead of "Request failed (500)". When a plan has a beam named after another beam's number, `beam` in the export endpoints means the number.
+- Web app: the calibration step shows the warnings about its films, such as doses in the wrong order or pixels that are not square. They only went to the server log, and the page said the calibration was ready.
 - `chromadose batch-qa` quotes a film name that holds a comma in `summary.csv`. Before, the name was split and every number in that row moved one column to the right.
 
 ## [0.11.0] - 2026-12-22

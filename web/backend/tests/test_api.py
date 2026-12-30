@@ -35,6 +35,39 @@ def _calibrate(client) -> dict:  # type: ignore[no-untyped-def]
     return resp.json()
 
 
+class TestCalibrationWarnings:
+    """The library's warnings about calibration films only reached the server log."""
+
+    def test_none_for_good_films(self, client) -> None:  # type: ignore[no-untyped-def]
+        assert _calibrate(client)["warnings"] == []
+
+    def test_doses_in_the_wrong_order(self, client) -> None:  # type: ignore[no-untyped-def]
+        films = [("films", (f"{d}.tif", uniform_film_bytes(d), "image/tiff")) for d in (0.0, 1.0, 2.0, 4.0)]
+        resp = client.post("/api/calibrate", data={"doses": "0,2,1,4"}, files=films)
+        assert resp.status_code == 200, resp.text
+        notes = resp.json()["warnings"]
+        assert len(notes) == 1 and "2 Gy film is not darker than the 1 Gy film" in notes[0]
+
+    def test_a_film_is_named_by_its_dose(self, client) -> None:  # type: ignore[no-untyped-def]
+        import io
+
+        import tifffile
+
+        films = [uniform_film_bytes(d) for d in (0.0, 1.0, 2.0, 4.0)]
+        buffer = io.BytesIO()
+        tifffile.imwrite(
+            buffer, tifffile.imread(io.BytesIO(films[2])), photometric="rgb",
+            resolution=(150, 75), resolutionunit="INCH",
+        )
+        films[2] = buffer.getvalue()
+        resp = client.post(
+            "/api/calibrate", data={"doses": "0,1,2,4"},
+            files=[("films", (f"{i}.tif", f, "image/tiff")) for i, f in enumerate(films)],
+        )
+        notes = resp.json()["warnings"]
+        assert len(notes) == 1 and notes[0].startswith("The 2 Gy film was scanned at 150 x 75")
+
+
 class TestMeta:
     def test_health(self, client) -> None:  # type: ignore[no-untyped-def]
         resp = client.get("/api/health")
