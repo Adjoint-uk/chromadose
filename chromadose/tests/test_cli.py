@@ -1167,3 +1167,27 @@ class TestUnusableDoseMaps:
         err = capsys.readouterr().err
         assert err.startswith("Error:") and message in err and err.count("\n") == 1
         assert not out.exists()
+
+
+class TestFileNames:
+    def test_the_name_printed_is_the_file_written(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """NumPy adds .npy to a name without it; the message gave the name as typed."""
+        dose = tmp_path / "d.npy"
+        np.save(dose, np.ones((4, 4)))
+        out, ref = tmp_path / "gamma", tmp_path / "ref.npy"
+        args = ["gamma", "--measured", str(dose), "--reference", str(dose), "--pixel-size", "1"]
+        assert main([*args, "-o", str(out), "--save-reference", str(ref)]) == 0
+        printed = capsys.readouterr().out
+        assert f"Gamma map saved to {out}.npy\n" in printed
+        assert f"Reference saved to {ref}\n" in printed
+        assert Path(f"{out}.npy").is_file() and ref.is_file()
+
+    def test_a_folder_as_calibration_is_a_one_line_error(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        film = tmp_path / "f.tif"
+        _write_uniform_film(film, 1.0)
+        assert main(["solve", "--film", str(film), "--cal", str(tmp_path), "-o", str(tmp_path / "o.npy")]) == 1
+        assert capsys.readouterr().err == f"Error: {tmp_path} is a folder, not a file\n"
