@@ -163,7 +163,9 @@ def build_calibration(
 
     Uses the central 50% of each film as the ROI, matching the CLI. With a
     lateral correction, each film is corrected first, assumed centred on the
-    bed, as the CLI does.
+    bed, as the CLI does. The library's warnings (doses in the wrong order,
+    pixels that are not square) are added as ``warnings``, a list of texts;
+    ``Calibration.load`` ignores that key.
     """
     from chromadose.calibration import Calibration
     from chromadose.core.image import load_tiff
@@ -174,13 +176,16 @@ def build_calibration(
         raise ValueError("at least two calibration films are required")
 
     correction = _load_lateral(lateral) if lateral else None
-    with ExitStack() as stack:
-        scans = [
-            _apply_lateral(
-                load_tiff(stack.enter_context(_temp_file(b, ".tif"))), correction, None, lateral_axis
-            )
-            for b in films
-        ]
+    notes: list[str] = []
+    with ExitStack() as stack, warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        scans = []
+        for content, dose in zip(films, doses, strict=True):
+            path = stack.enter_context(_temp_file(content, ".tif"))
+            scans.append(_apply_lateral(load_tiff(path), correction, None, lateral_axis))
+            # A note from load_tiff names the file, which here is a temporary one.
+            notes += [str(w.message).replace(Path(path).name, f"The {dose:g} Gy film") for w in caught]
+            caught.clear()
         pixel_values = np.zeros((len(doses), 3))
         for i, film in enumerate(scans):
             h, w = film.shape
@@ -198,7 +203,9 @@ def build_calibration(
         out = stack.enter_context(_temp_file(b"", ".json"))
         cal.save(out)
         result: dict[str, Any] = json.loads(out.read_text())
-        return result
+        notes += [str(w.message) for w in caught]
+    result["warnings"] = list(dict.fromkeys(notes))
+    return result
 
 
 def solve_dose(
@@ -429,6 +436,7 @@ def plan_geometry(rtplan: bytes, *, include_setup: bool) -> list[dict[str, Any]]
             "collimator_angle": b.collimator_angle,
             "couch_angle": b.couch_angle,
             "beam_energy_mv": b.beam_energy_mv,
+            "beam_energy_unit": b.energy_unit,
             "ssd_mm": b.ssd_mm,
         }
         for b in _load_beams(rtplan, include_setup=include_setup)
