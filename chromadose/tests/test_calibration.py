@@ -217,3 +217,25 @@ def test_shared_test_curves_look_like_film() -> None:
     for curve in (KNOWN_RED, KNOWN_GREEN, KNOWN_BLUE):
         assert np.all(np.diff(curve.pixel(doses)) < 0)
         assert 0.3 < float(curve.pixel(np.array(0.0))) < 0.7
+
+
+class TestSomeFilmsGrey:
+    """One greyscale film among colour films used to bend the green and blue curves with no message."""
+
+    DOSES = np.array([0.0, 0.7, 1.4, 3.7])
+    RED = np.array([0.67, 0.56, 0.48, 0.33])
+
+    def _pixels(self, *grey: int) -> list[np.ndarray]:
+        factors = np.array([[1.0, 0.95, 0.5]] * 4)
+        factors[list(grey)] = 1.0
+        return list((self.RED[:, None] * factors).T)
+
+    def test_mixed_films_warn(self) -> None:
+        with pytest.warns(UserWarning, match=r"of the 1\.4 Gy film are the same, so it is a greyscale scan"):
+            Calibration.from_arrays(self.DOSES, *self._pixels(2))
+
+    @pytest.mark.parametrize("grey", [(), (0, 1, 2, 3)])
+    def test_one_kind_of_film_is_silent(self, grey: tuple[int, ...]) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            Calibration.from_arrays(self.DOSES, *self._pixels(*grey))

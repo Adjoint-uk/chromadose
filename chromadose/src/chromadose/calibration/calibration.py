@@ -37,6 +37,23 @@ def _warn_if_not_darkening(cal_data: CalibrationData) -> None:
             )
 
 
+def _warn_if_some_grey(cal_data: CalibrationData) -> None:
+    """Warn when only some films have equal red, green and blue, so were scanned in greyscale."""
+    pixels = cal_data.pixel_values
+    # Fully black or white films are equal in any scan, so they say nothing.
+    says = (pixels[:, 0] > 0) & (pixels[:, 0] < 1)
+    grey = says & (pixels == pixels[:, :1]).all(axis=1)
+    if grey.any() and (says & ~grey).any():
+        listing = ", ".join(f"{d:g}" for d in cal_data.doses[grey])
+        warnings.warn(
+            f"The red, green and blue of the {listing} Gy film are the same, so it is a greyscale scan, but other "
+            "films are in colour. The green and blue curves are wrong. Scan every film in colour with the same "
+            "settings.",
+            UserWarning,
+            stacklevel=4,
+        )
+
+
 class Calibration:
     """Film calibration: fits dose-response curves from calibration data.
 
@@ -55,6 +72,7 @@ class Calibration:
     def __init__(self, cal_data: CalibrationData) -> None:
         self.cal_data = cal_data
         _warn_if_not_darkening(cal_data)
+        _warn_if_some_grey(cal_data)
         red, green, blue = fit_all_channels(cal_data.doses, cal_data.pixel_values)
         self.result = CalibrationResult(
             red=red, green=green, blue=blue, cal_data=cal_data
