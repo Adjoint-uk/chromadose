@@ -284,10 +284,13 @@ def _dispatch(args: argparse.Namespace) -> int:
 
 
 def _missing_input(*paths: str) -> bool:
-    """Print a one-line error and return True for the first input path that does not exist."""
+    """Print a one-line error and return True for the first input path that is not an existing file."""
     for path in paths:
         if not Path(path).exists():
             print(f"Error: {path} not found", file=sys.stderr)
+            return True
+        if Path(path).is_dir():
+            print(f"Error: {path} is a folder, not a file", file=sys.stderr)
             return True
     return False
 
@@ -354,6 +357,13 @@ def _load_npy(path: str) -> NDArray[np.floating] | None:
         print(f"Error: {path} must hold real numbers, got dtype {array.dtype}", file=sys.stderr)
         return None
     return array
+
+
+def _save_npy(path: str, array: NDArray[np.floating]) -> str:
+    """Save an array and return the file's real name: ``np.save`` adds ``.npy`` when it is missing."""
+    path = path if path.endswith(".npy") else f"{path}.npy"
+    np.save(path, array)
+    return path
 
 
 def _bad_dose_pair(
@@ -459,8 +469,7 @@ def _cmd_solve(args: argparse.Namespace) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 2
 
-    np.save(args.output, result.dose)
-    print(f"Dose map saved to {args.output}")
+    print(f"Dose map saved to {_save_npy(args.output, result.dose)}")
     print(f"  Method: {result.method}")
     print(f"  Shape: {result.shape}")
     print(f"  Max dose: {np.max(result.dose):.3f} Gy")
@@ -701,7 +710,7 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
         reference = reg.registered
         print(f"Reference moved by x {reg.dx_mm:+.1f} mm, y {reg.dy_mm:+.1f} mm, {reg.angle_deg:+.2f} degrees")
     if args.save_reference:
-        np.save(args.save_reference, reference)
+        print(f"Reference saved to {_save_npy(args.save_reference, reference)}")
 
     result = _gamma(args, reference, measured, pixel_size)
 
@@ -714,8 +723,7 @@ def _cmd_gamma(args: argparse.Namespace) -> int:
         print(f"  Mean gamma: {result.mean_gamma:.2f}, maximum: {'>= ' if capped else ''}{result.max_gamma_found:.2f}")
 
     if args.output:
-        np.save(args.output, result.gamma_map)
-        print(f"  Gamma map saved to {args.output}")
+        print(f"  Gamma map saved to {_save_npy(args.output, result.gamma_map)}")
 
     return 0
 
