@@ -102,10 +102,13 @@ def load_dicom_dose(path: str | Path) -> RTDose:
         ImportError: If pydicom is not installed.
         ValueError: If the file is not a valid RT Dose file, or its
             ``DoseUnits`` is present and is not ``GY`` (for example
-            ``RELATIVE``); only absolute dose in Gy is supported.
+            ``RELATIVE``); only absolute dose in Gy is supported. Also if its
+            ``DoseType`` is ``ERROR``, a difference between two doses.
 
     Warns:
-        UserWarning: If ``PixelSpacing`` is missing; 1.0 mm is assumed.
+        UserWarning: If ``PixelSpacing`` is missing; 1.0 mm is assumed. Also if
+            ``DoseType`` is not ``PHYSICAL``, such as ``EFFECTIVE``, a dose
+            corrected for biological effect.
     """
     try:
         import pydicom
@@ -130,6 +133,8 @@ def load_dicom_dose(path: str | Path) -> RTDose:
             f"Unsupported DoseUnits {str(dose_units).strip()!r} in {path}: "
             "only absolute dose in Gy (DoseUnits GY) is supported."
         )
+
+    _check_dose_type(ds, path)
 
     # Extract dose array and scale to Gy
     dose_grid_scaling = float(ds.DoseGridScaling)
@@ -181,6 +186,24 @@ def load_dicom_dose(path: str | Path) -> RTDose:
         orientation=orientation,
         slice_positions_mm=_slice_positions(ds, dose_gy.shape[0], origin, orientation),
     )
+
+
+def _check_dose_type(ds: Any, path: Path) -> None:
+    """Refuse a dose difference, and warn about a dose that is not physical (DoseType, PS3.3 C.8.8.3)."""
+    dose_type = str(_dicom_value(ds, "DoseType") or "PHYSICAL").strip().upper()
+    if dose_type == "ERROR":
+        raise ValueError(
+            f"{path} holds a difference between two doses (DoseType ERROR), not a dose. "
+            "Export the planned dose instead."
+        )
+    if dose_type != "PHYSICAL":
+        what = "a dose corrected for biological effect" if dose_type == "EFFECTIVE" else "not physical dose"
+        warnings.warn(
+            f"The RT Dose is {what} (DoseType {dose_type}). Film measures physical dose, so the two should "
+            "not agree. Export the physical dose.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _slice_positions(
@@ -671,6 +694,7 @@ def load_beam_geometry(
                 beam_energy_mv=_opt_float(cp0, "NominalBeamEnergy") if cp0 is not None else None,
                 ssd_mm=_opt_float(cp0, "SourceToSurfaceDistance") if cp0 is not None else None,
                 fraction_group_number=fraction_groups.get(int(number)) if number is not None else None,
+                radiation_type=str(_dicom_value(beam, "RadiationType") or "").strip().upper(),
             )
         )
     return beams

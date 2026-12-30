@@ -36,6 +36,16 @@ _UNREADABLE_COLOURS = {
     9: "ICCLAB",
     10: "ITULAB",
 }
+# TIFF Orientation (tag 274) values other than 1, which is "as stored".
+_TURNED = {
+    2: "mirrored left to right",
+    3: "turned by 180 degrees",
+    4: "mirrored top to bottom",
+    5: "mirrored and turned by 90 degrees",
+    6: "turned by 90 degrees",
+    7: "mirrored and turned by 90 degrees",
+    8: "turned by 90 degrees",
+}
 _YCBCR = 6
 # tifffile turns YCbCr into RGB when it decodes JPEG (old style, current, and lossy DNG).
 _JPEG_COMPRESSIONS = (6, 7, 34892)
@@ -69,7 +79,10 @@ def load_tiff(path: str | Path) -> FilmScan:
         # Extract DPI from TIFF tags if available
         dpi = _extract_dpi(tif)
         uneven = _uneven_resolution(tif)
+        ignored = _ignored_parts(tif)
 
+    for note in ignored:
+        warnings.warn(f"{path.name} {note}", UserWarning, stacklevel=2)
     if uneven is not None:
         across, down = uneven
         warnings.warn(
@@ -235,6 +248,28 @@ def _normalize(
     raise ValueError(
         f"Unsupported pixel type {channel.dtype}: its scale is not known. Save the scan as a 16-bit TIFF."
     )
+
+
+def _ignored_parts(tif: tifffile.TiffFile) -> list[str]:
+    """What the file says that a FilmScan does not follow: further pages, and a turned or mirrored display."""
+    notes = []
+    # A reduced copy (NewSubfileType, tag 254, bit 0) is a preview of the scan, not another film.
+    pages = [p for p in tif.pages if not (isinstance(p, tifffile.TiffPage) and p.is_reduced)]
+    read = len(tif.series[0].pages)
+    if len(pages) > read:
+        notes.append(
+            f"has {len(pages)} pages, and only the first {'is' if read == 1 else f'{read} are'} read. "
+            "If they are different films or repeat scans, save each as its own file."
+        )
+    page = tif.pages[0]
+    orientation = page.tags.get("Orientation") if isinstance(page, tifffile.TiffPage) else None
+    if orientation is not None and int(orientation.value) in _TURNED:
+        notes.append(
+            f"asks for the image to be shown {_TURNED[int(orientation.value)]} (TIFF Orientation "
+            f"{int(orientation.value)}). It is read as stored, so the dose map is not laid out as image "
+            "viewers show the film. Check that it matches the reference."
+        )
+    return notes
 
 
 def _uneven_resolution(tif: tifffile.TiffFile) -> tuple[float, float] | None:

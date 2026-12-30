@@ -395,14 +395,28 @@
     return svg + "</svg>";
   }
 
+  // A bad fit can give coefficients in the millions, which would push the table off the page.
+  function coef(v) { return Math.abs(v) >= 1e4 ? v.toExponential(3) : fmt(v, 4); }
+
   function showCalibration(cal, note) {
+    // The backend's warnings are about these films, not part of the calibration file.
+    var warnings = Array.isArray(cal.warnings) ? cal.warnings : [];
+    delete cal.warnings;
     state.calibration = cal;
+    var notes = $("#cal-notes");
+    notes.textContent = "";
+    warnings.forEach(function (w) {
+      var li = document.createElement("li");
+      li.textContent = w;
+      notes.appendChild(li);
+    });
+    notes.hidden = !warnings.length;
     var body = $("#cal-fit tbody");
     body.textContent = "";
     ["red", "green", "blue"].forEach(function (ch) {
       var p = cal.fit_params[ch];
       var tr = document.createElement("tr");
-      [ch.charAt(0).toUpperCase() + ch.slice(1), fmt(p.r, 4), fmt(p.s, 4), fmt(p.t, 4)].forEach(function (v) {
+      [ch.charAt(0).toUpperCase() + ch.slice(1), coef(p.r), coef(p.s), coef(p.t)].forEach(function (v) {
         var td = document.createElement("td");
         td.textContent = v;
         tr.appendChild(td);
@@ -1040,7 +1054,7 @@
             fmt(b.gantry_angle, 1),
             fmt(b.collimator_angle, 1),
             fmt(b.couch_angle, 1),
-            b.beam_energy_mv === null ? "–" : b.beam_energy_mv + " MV"
+            b.beam_energy_mv === null ? "–" : b.beam_energy_mv + " " + b.beam_energy_unit
           ].forEach(function (v) {
             var td = document.createElement("td");
             td.textContent = v;
