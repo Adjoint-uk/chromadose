@@ -687,6 +687,7 @@ def load_beam_geometry(
                 beam_energy_mv=_opt_float(cp0, "NominalBeamEnergy") if cp0 is not None else None,
                 ssd_mm=_opt_float(cp0, "SourceToSurfaceDistance") if cp0 is not None else None,
                 fraction_group_number=fraction_groups.get(int(number)) if number is not None else None,
+                radiation_type=str(_dicom_value(beam, "RadiationType") or "").strip().upper(),
             )
         )
     return beams

@@ -235,10 +235,12 @@ class BeamGeometry:
         couch_angle: Patient support (couch) angle in degrees.
         beam_name: Beam name from the plan, if available.
         beam_number: Beam number from the plan, if available.
-        beam_energy_mv: Nominal beam energy in MV, if available.
+        beam_energy_mv: Nominal beam energy, if available: in MV for photons, in MeV for
+            other particles (see ``energy_unit``).
         ssd_mm: Source-to-surface distance in mm, if available.
         fraction_group_number: Number of the plan's fraction group that delivers
             the beam, if there is exactly one.
+        radiation_type: DICOM RadiationType of the beam, such as "PHOTON" or "ELECTRON"; "" if unknown.
     """
 
     gantry_angle: float = 0.0
@@ -249,6 +251,12 @@ class BeamGeometry:
     beam_energy_mv: float | None = None
     ssd_mm: float | None = None
     fraction_group_number: int | None = None
+    radiation_type: str = ""
+
+    @property
+    def energy_unit(self) -> str:
+        """Unit of ``beam_energy_mv``: "MeV" for a particle beam, "MV" for photons or an unknown type."""
+        return "MV" if self.radiation_type in ("", "PHOTON") else "MeV"
 
     def __post_init__(self) -> None:
         for label, angle in (

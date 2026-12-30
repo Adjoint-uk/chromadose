@@ -58,6 +58,8 @@ def _write_rtplan(path, beams) -> None:  # type: ignore[no-untyped-def]
         beam.BeamNumber = b["number"]
         beam.BeamName = b["name"]
         beam.TreatmentDeliveryType = b.get("delivery", "TREATMENT")
+        if "radiation" in b:
+            beam.RadiationType = b["radiation"]
         cp = Dataset()
         cp.ControlPointIndex = 0
         cp.GantryAngle = b["gantry"]
@@ -126,6 +128,33 @@ class TestLoadBeamGeometry:
         assert beams[1].couch_angle == 10.0
         assert beams[1].beam_energy_mv == 10.0
         assert beams[1].ssd_mm == 900.0
+
+    def test_electron_energy_is_in_mev(self, tmp_path, capsys) -> None:  # type: ignore[no-untyped-def]
+        """NominalBeamEnergy is in MV or MeV, depending on the particle; it was always shown as MV."""
+        import pydicom
+
+        from chromadose.cli import main
+        from chromadose.io.dicom_sr import save_dicom_sr
+
+        angles = {"gantry": 0.0, "collimator": 0.0, "couch": 0.0}
+        plan = tmp_path / "plan.dcm"
+        _write_rtplan(plan, [
+            {"number": 1, "name": "E9", "energy": 9.0, "radiation": "ELECTRON", **angles},
+            {"number": 2, "name": "X6", "energy": 6.0, "radiation": "PHOTON", **angles},
+            {"number": 3, "name": "U", "energy": 6.0, **angles},
+        ])
+        beams = load_beam_geometry(plan)
+        assert [b.radiation_type for b in beams] == ["ELECTRON", "PHOTON", ""]
+        assert [b.energy_unit for b in beams] == ["MeV", "MV", "MV"]
+
+        assert main(["plan-geometry", "--plan", str(plan)]) == 0
+        out = capsys.readouterr().out
+        assert "9 MeV" in out and "6 MV" in out and "9 MV" not in out
+
+        save_dicom_sr(tmp_path / "sr.dcm", geometry=beams[0])
+        section = pydicom.dcmread(str(tmp_path / "sr.dcm")).ContentSequence[0].ContentSequence
+        energy = next(i for i in section if i.ConceptNameCodeSequence[0].CodeMeaning == "Beam energy")
+        assert energy.MeasuredValueSequence[0].MeasurementUnitsCodeSequence[0].CodeValue == "MeV"
 
     def test_setup_beams_excluded_by_default(self, tmp_path) -> None:  # type: ignore[no-untyped-def]
         plan = tmp_path / "plan.dcm"

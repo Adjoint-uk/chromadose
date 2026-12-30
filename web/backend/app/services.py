@@ -429,6 +429,7 @@ def plan_geometry(rtplan: bytes, *, include_setup: bool) -> list[dict[str, Any]]
             "collimator_angle": b.collimator_angle,
             "couch_angle": b.couch_angle,
             "beam_energy_mv": b.beam_energy_mv,
+            "beam_energy_unit": b.energy_unit,
             "ssd_mm": b.ssd_mm,
         }
         for b in _load_beams(rtplan, include_setup=include_setup)
