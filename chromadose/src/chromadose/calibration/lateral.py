@@ -452,7 +452,7 @@ class LateralCorrection:
         path = Path(path)
         try:
             data = json.loads(path.read_text())
-        except json.JSONDecodeError as exc:
+        except ValueError as exc:  # not JSON, or not even text
             raise ValueError(f"{path} is not a valid lateral correction file (not JSON): {exc}") from exc
         try:
             return cls.from_dict(data)
