@@ -171,3 +171,16 @@ class TestInputValidation:
         ref, ev = (bad, good) if which == "reference" else (good, bad)
         with pytest.raises(ValueError, match="finite"):
             register_auto(ref, ev)
+
+
+def test_whole_number_maps_are_not_rounded() -> None:
+    y, x = np.mgrid[:40, :40]
+    dose = np.round(5 * np.exp(-((x - 20) ** 2 + (y - 18) ** 2) / 60.0))
+    whole = dose.astype(np.uint8)
+    np.testing.assert_allclose(
+        register_manual(whole, 0.5, 0.0).registered, register_manual(dose, 0.5, 0.0).registered
+    )
+    moved = np.roll(whole, 2, axis=1)
+    got, expected = register_auto(whole, moved), register_auto(dose, moved.astype(float))
+    assert got.dx_mm == pytest.approx(expected.dx_mm)
+    assert got.dx_mm == pytest.approx(-2, abs=0.1)

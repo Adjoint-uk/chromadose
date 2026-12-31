@@ -28,6 +28,18 @@ def test_from_arrays_with_two_points_raises_value_error() -> None:
         Calibration.from_arrays([0.0, 1.0], [0.6, 0.5], [0.6, 0.5], [0.6, 0.5])
 
 
+@pytest.mark.parametrize("doses", [[0.0, 4.0, 4.0], [0.0, 0.0, 4.0, 4.0], [2.0, 2.0, 2.0]])
+def test_repeated_doses_do_not_make_up_three(doses: list[float]) -> None:
+    pixels = [0.65 if d == 0 else 0.33 for d in doses]
+    with pytest.raises(ValueError, match="3 or more different doses"):
+        Calibration.from_arrays(doses, pixels, pixels, pixels)
+
+
+def test_repeats_beside_three_doses_are_fine() -> None:
+    doses, pixels = [0.0, 1.0, 2.0, 2.0], [0.65, 0.5, 0.42, 0.42]
+    assert np.isfinite(Calibration.from_arrays(doses, pixels, pixels, pixels).result.red.t)
+
+
 def test_three_points_still_fit() -> None:
     cal = Calibration.from_arrays(DOSES[:3], PIXELS[:3], PIXELS[:3], PIXELS[:3])
     assert np.isfinite(cal.result.red.t)

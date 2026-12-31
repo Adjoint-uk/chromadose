@@ -675,3 +675,55 @@ class TestWrongFiles:
         )
         assert response.status_code == 422
         assert "converge" in response.json()["detail"]
+
+
+class TestOddDoseMaps:
+    def _post(self, client, url: str, measured: bytes, reference: bytes):  # type: ignore[no-untyped-def]
+        return client.post(
+            url, data={"pixel_size_mm": "1"},
+            files={"measured": ("m.npy", measured), "reference": ("r.npy", reference)},
+        )
+
+    def test_gamma_says_why_nothing_was_evaluated(self, client) -> None:  # type: ignore[no-untyped-def]
+        dose = npy_bytes(np.ones((10, 10)))
+        body = self._post(client, "/api/gamma", dose, npy_bytes(np.zeros((10, 10)))).json()
+        assert body["points_evaluated"] == 0
+        assert ["Gamma evaluated no points" in w for w in body["warnings"]] == [True]
+        assert self._post(client, "/api/gamma", dose, dose).json()["warnings"] == []
+
+    def test_unusable_arrays_are_422(self, client) -> None:  # type: ignore[no-untyped-def]
+        def raw(array: np.ndarray) -> bytes:
+            buffer = io.BytesIO()
+            np.save(buffer, array)
+            return buffer.getvalue()
+
+        archive = io.BytesIO()
+        np.savez(archive, dose=np.ones((3, 3)))
+        for payload, text in (
+            (raw(np.zeros((0, 3))), "empty"),
+            (raw(np.ones((3, 3), dtype=complex)), "real numbers"),
+            (archive.getvalue(), ".npz archive"),
+        ):
+            response = self._post(client, "/api/gamma", payload, npy_bytes(np.ones((3, 3))))
+            assert response.status_code == 422
+            assert text in response.json()["detail"]
+
+    @pytest.mark.skipif(not HAS_PYDICOM, reason="pydicom not installed")
+    def test_sr_leaves_nan_out_of_the_statistics(self, client) -> None:  # type: ignore[no-untyped-def]
+        import pydicom
+
+        dose = np.full((10, 10), 2.0)
+        dose[0, 0] = np.nan
+        response = client.post(
+            "/api/export/sr", data={"pixel_size_mm": "1"},
+            files={"measured": ("m.npy", npy_bytes(dose))},
+        )
+        assert response.status_code == 200
+        text = str(pydicom.dcmread(io.BytesIO(response.content)))
+        assert "nan" not in text.lower()
+        nothing = client.post(
+            "/api/export/sr", data={"pixel_size_mm": "1"},
+            files={"measured": ("m.npy", npy_bytes(dose * np.nan))},
+        )
+        assert nothing.status_code == 422
+        assert "holds no dose" in nothing.json()["detail"]

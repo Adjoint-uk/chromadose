@@ -53,13 +53,20 @@ def fit_rational(
         FitParams with the optimized (r, s, t) values.
 
     Raises:
-        ValueError: If fewer than 3 points are given (the model has 3 parameters).
+        ValueError: If fewer than 3 points, or fewer than 3 different doses, are given
+            (the model has 3 parameters; repeats at one dose add no information on them).
         RuntimeError: If the fit does not converge.
     """
     n_points = int(np.asarray(doses).size)
     if n_points < 3:
         raise ValueError(
             f"need at least 3 dose points to fit (r, s, t), got {n_points}"
+        )
+    n_doses = int(np.unique(doses).size)
+    if n_doses < 3:
+        raise ValueError(
+            f"need films at 3 or more different doses to fit (r, s, t), got {n_doses}: "
+            "films that repeat a dose do not count"
         )
     # Initial parameter estimates
     # r ≈ pixel at zero dose (unexposed film reflectance)
