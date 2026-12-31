@@ -281,6 +281,30 @@ class TestInterpolation:
         assert result.pass_rate == 0.0
         np.testing.assert_allclose(result.gamma_map, 2.0)
 
+    @pytest.mark.parametrize("interp_fraction", [0, 5])
+    def test_nan_in_evaluated_removes_only_its_own_points(self, interp_fraction: int) -> None:
+        y, x = np.mgrid[:40, :40]
+        ref = 2.0 * np.exp(-((x - 20) ** 2 + (y - 20) ** 2) / 200.0)
+        film = 1.2 * ref  # fails around the edge of the field
+        whole = gamma_2d(ref, film, interp_fraction=interp_fraction)
+        film[::7, ::7] = np.nan
+        with pytest.warns(UserWarning, match=r"have no evaluated dose \(NaN\)"):
+            holes = gamma_2d(ref, film, interp_fraction=interp_fraction)
+
+        lost = ~np.isnan(whole.gamma_map) & np.isnan(holes.gamma_map)
+        np.testing.assert_array_equal(lost, ~np.isnan(whole.gamma_map) & np.isnan(film))
+        assert holes.points_evaluated == whole.points_evaluated - np.count_nonzero(lost)
+        # Fewer places to match, so gamma can only go up.
+        kept = ~np.isnan(holes.gamma_map)
+        assert np.all(holes.gamma_map[kept] >= whole.gamma_map[kept] - 1e-12)
+        assert holes.pass_rate == pytest.approx(whole.pass_rate, abs=0.02)
+
+    def test_all_nan_evaluated_evaluates_nothing(self) -> None:
+        with pytest.warns(UserWarning, match="100 of the 100 points") as caught:
+            result = gamma_2d(np.ones((10, 10)), np.full((10, 10), np.nan))
+        assert result.points_evaluated == 0
+        assert len(caught) == 1
+
     def test_nan_in_evaluated_does_not_spread(self) -> None:
         rng = np.random.default_rng(0)
         ref = 1.0 + rng.random((25, 25))
