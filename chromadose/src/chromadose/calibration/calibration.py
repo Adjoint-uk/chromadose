@@ -151,7 +151,7 @@ class Calibration:
         path = Path(path)
         try:
             data = json.loads(path.read_text())
-        except json.JSONDecodeError as exc:
+        except ValueError as exc:  # not JSON, or not even text
             raise ValueError(f"{path} is not a valid calibration file (not JSON): {exc}") from exc
         try:
             cal = cls.__new__(cls)
@@ -160,6 +160,10 @@ class Calibration:
                 pixel_values=np.array(data["pixel_values"]),
             )
             fp = data["fit_params"]
+            for channel in ("red", "green", "blue"):
+                for name, value in fp[channel].items():
+                    if not np.isfinite(value):
+                        raise ValueError(f"{channel} {name} is {value}, not a finite number")
             cal.result = CalibrationResult(
                 red=FitParams(**fp["red"]),
                 green=FitParams(**fp["green"]),

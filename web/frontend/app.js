@@ -680,18 +680,29 @@
       busy(btn, function () { return api("/api/gamma", form); }).then(function (res) {
         var target = Number($("#target-pass").value);
         var box = $("#gamma-pass");
-        box.className = "passrate " + (res.pass_rate_pct >= target ? "pass" : res.pass_rate_pct >= target - 5 ? "near" : "fail");
-        $("#gamma-pct").textContent = fmt(res.pass_rate_pct, 1) + "%";
+        // No evaluated point is no result, not a 0 % pass rate.
+        var none = !res.points_evaluated;
+        box.className = "passrate " + (none ? "" : res.pass_rate_pct >= target ? "pass" : res.pass_rate_pct >= target - 5 ? "near" : "fail");
+        $("#gamma-pct").textContent = none ? "–" : fmt(res.pass_rate_pct, 1) + "%";
         $("#gamma-meta").textContent = "pass rate · " + res.criteria;
         var stats = $("#gamma-stats");
         stats.textContent = "";
         stats.appendChild(stat("Points evaluated", String(res.points_evaluated)));
         stats.appendChild(stat("Points passed", String(res.points_passed)));
+        var notes = $("#gamma-notes");
+        notes.textContent = "";
+        (res.warnings || []).forEach(function (w) {
+          var li = document.createElement("li");
+          li.textContent = w;
+          notes.appendChild(li);
+        });
+        notes.hidden = !notes.children.length;
         $("#gamma-img").src = res.preview_png;
         $("#gamma-result").hidden = false;
         state.gammaDone = true;
         refresh();
-        message("compare", "ok", "Gamma analysis complete.");
+        if (none) { message("compare", "error", "No point was evaluated, so there is no pass rate."); }
+        else { message("compare", "ok", "Gamma analysis complete."); }
       }).catch(function (e) { message("compare", "error", e.message); });
     });
   }
@@ -931,7 +942,7 @@
       return api("/api/gamma", gammaForm(measured, reference, pixel, s.criteria, s.threshold)).then(function (res) {
         // No evaluated point is no result, not a 0 % pass rate.
         if (res.points_evaluated) { row.result.pass = res.pass_rate_pct; }
-        else { row.notes.push("No point was above the low-dose threshold, so there is no pass rate."); }
+        row.notes = row.notes.concat(res.warnings || []);
       });
     }).then(function () {
       row.status = "done";
