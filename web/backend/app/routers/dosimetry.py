@@ -45,7 +45,7 @@ async def calibrate(
             request, services.build_calibration,
             film_bytes, dose_values, lateral=lateral_bytes, lateral_axis=lateral_axis,
         )
-    except ValueError as exc:
+    except (ValueError, RuntimeError) as exc:  # RuntimeError: the curve fit did not converge
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
@@ -73,7 +73,7 @@ async def solve(
     """Convert a scanned film to a dose map."""
     try:
         cal = json.loads(await calibration.read())
-    except json.JSONDecodeError as exc:
+    except ValueError as exc:  # not JSON, or not even text, such as a TIFF
         raise HTTPException(status_code=422, detail="calibration is not valid JSON") from exc
     film_bytes = await film.read()
     lateral_bytes = await lateral.read() if lateral is not None else None

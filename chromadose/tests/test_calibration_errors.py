@@ -11,6 +11,7 @@ import tifffile
 
 from chromadose.calibration import Calibration
 from chromadose.calibration.curves import fit_rational
+from chromadose.calibration.lateral import LateralCorrection
 from chromadose.cli import main
 
 DOSES = [0.0, 1.0, 2.0, 4.0, 8.0]
@@ -79,3 +80,23 @@ def test_cli_solve_bad_calibration_is_one_line_error(
     err = capsys.readouterr().err
     assert code == 2 and "not a valid calibration file" in err and "Traceback" not in err
     assert err.count("\n") == 1
+
+
+def test_binary_file_as_calibration_names_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "film.tif"
+    path.write_bytes(b"II*\x00\xc2\xff\xfe")
+    with pytest.raises(ValueError, match=r"film\.tif is not a valid calibration file \(not JSON\)"):
+        Calibration.load(path)
+    with pytest.raises(ValueError, match=r"film\.tif is not a valid lateral correction file \(not JSON\)"):
+        LateralCorrection.load(path)
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", '"a"'])
+def test_fit_parameter_that_is_no_number_is_refused(tmp_path: Path, value: str) -> None:
+    path = tmp_path / "cal.json"
+    Calibration.from_arrays(DOSES, PIXELS, PIXELS, PIXELS).save(path)
+    data = json.loads(path.read_text())
+    data["fit_params"]["green"]["s"] = json.loads(value)
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="not a valid calibration file"):
+        Calibration.load(path)
