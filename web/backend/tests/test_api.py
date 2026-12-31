@@ -628,6 +628,55 @@ class TestReference:
         assert "Invalid RT Dose upload" in resp.json()["detail"]
 
 
+class TestWrongFiles:
+    """A wrong upload is a 422 with a readable message, never a 500."""
+
+    @pytest.mark.parametrize("payload", [b"II*\x00\xc2\xff", b"[1]", b"{}"])
+    def test_calibration(self, client, payload: bytes) -> None:  # type: ignore[no-untyped-def]
+        response = client.post(
+            "/api/solve", files={"film": ("f.tif", uniform_film_bytes(2.0)), "calibration": ("c.json", payload)}
+        )
+        assert response.status_code == 422
+        assert "calibration" in response.json()["detail"]
+        assert "/tmp" not in response.json()["detail"]
+
+    def test_calibration_coefficient_not_a_number(self, client) -> None:  # type: ignore[no-untyped-def]
+        cal = _calibrate(client)
+        cal["fit_params"]["red"]["r"] = float("nan")
+        response = client.post(
+            "/api/solve",
+            files={"film": ("f.tif", uniform_film_bytes(2.0)), "calibration": ("c.json", json.dumps(cal))},
+        )
+        assert response.status_code == 422
+        assert "red r is nan" in response.json()["detail"]
+
+    @pytest.mark.parametrize("smoothing", ["inf", "1e9"])
+    def test_smoothing_longer_than_the_film(self, client, smoothing: str) -> None:  # type: ignore[no-untyped-def]
+        response = client.post(
+            "/api/solve",
+            data={"method": "smoothed", "smoothing_mm": smoothing},
+            files={
+                "film": ("f.tif", uniform_film_bytes(2.0)),
+                "calibration": ("c.json", json.dumps(_calibrate(client))),
+            },
+        )
+        assert response.status_code == 422
+        assert "longer than the film" in response.json()["detail"]
+
+    def test_fit_that_does_not_converge(self, client, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+        def fail(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("Calibration curve fit failed to converge")
+
+        monkeypatch.setattr("chromadose.calibration.calibration.fit_all_channels", fail)
+        response = client.post(
+            "/api/calibrate",
+            data={"doses": "0 2 4"},
+            files=[("films", (f"{d}.tif", uniform_film_bytes(d), "image/tiff")) for d in (0, 2, 4)],
+        )
+        assert response.status_code == 422
+        assert "converge" in response.json()["detail"]
+
+
 class TestOddDoseMaps:
     def _post(self, client, url: str, measured: bytes, reference: bytes):  # type: ignore[no-untyped-def]
         return client.post(
