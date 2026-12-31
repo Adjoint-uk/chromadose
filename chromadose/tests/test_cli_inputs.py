@@ -192,3 +192,28 @@ def test_plan_geometry_needs_a_readable_plan(maps, capsys) -> None:
     for key, text in (("garbage", "Error loading RT Plan"), ("missing", "not found")):
         code, err = _run(["plan-geometry", "--plan", maps[key]], capsys)
         assert code == 1 and text in err
+
+
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.int32])
+def test_whole_number_maps_give_the_same_gamma(dtype, tmp_path, capsys) -> None:
+    y, x = np.mgrid[:30, :30]
+    reference = np.round(200 * np.exp(-((x - 15) ** 2 + (y - 15) ** 2) / 100.0))
+    measured = np.round(1.02 * reference)
+    out = {}
+    for name, kind in (("whole", dtype), ("real", np.float64)):
+        for role, array in (("ref", reference), ("film", measured)):
+            np.save(tmp_path / f"{name}_{role}.npy", array.astype(kind))
+        films = ["--measured", str(tmp_path / f"{name}_film.npy"), "--reference", str(tmp_path / f"{name}_ref.npy")]
+        assert main(["gamma", *films, "--pixel-size", "1"]) == 0
+        out[name] = capsys.readouterr().out
+        assert main(["report", *films, "--pixel-size", "1", "-o", str(tmp_path / "r.pdf")]) == 0
+        capsys.readouterr()
+    assert out["whole"] == out["real"]
+
+
+def test_npz_archive_is_a_one_line_error(maps, tmp_path, capsys) -> None:
+    archive = tmp_path / "doses.npz"
+    np.savez(archive, dose=np.ones((10, 10)))
+    code, err = _run(["gamma", "--measured", str(archive), "--reference", maps["good"]], capsys)
+    assert code == 1
+    assert ".npz archive" in err and err.count("\n") == 1

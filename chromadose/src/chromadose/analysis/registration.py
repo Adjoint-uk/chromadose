@@ -87,6 +87,9 @@ def _transform(
 ) -> NDArray[np.floating]:
     """`apply_rigid_transform` with a choice of out-of-bounds values (zero or the nearest edge pixel)."""
     _check_image("image", image)
+    # map_coordinates keeps the type of its input, which would round a whole-number map.
+    if not np.issubdtype(image.dtype, np.floating):
+        image = image.astype(np.float64)
     H, W = image.shape
     cy, cx = H / 2.0, W / 2.0
 
@@ -143,6 +146,9 @@ def register_auto(
     _check_limit("max_angle_deg", max_angle_deg)
     if not np.isfinite(dose_threshold_pct) or not 0 <= dose_threshold_pct <= 100:
         raise ValueError(f"dose_threshold_pct must be in [0, 100], got {dose_threshold_pct}")
+
+    if not np.issubdtype(reference.dtype, np.floating):
+        reference = reference.astype(np.float64)
 
     max_shift_px = max_shift_mm / pixel_size_mm
     thresh = dose_threshold_pct / 100.0 * np.max(reference)
