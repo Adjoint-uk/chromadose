@@ -340,6 +340,12 @@ class SmoothedPerturbationSolver:
             pixels, params, sig, bounds, perturbation_sd=np.inf, n_iterations=self.n_iterations,
         )
         smoothing_px = self.smoothing_mm / film.pixel_size_mm
+        if smoothing_px > max(film.shape):
+            # Smoothing over more than the film changes nothing, and the kernel can fill the memory.
+            raise ValueError(
+                f"smoothing_mm is {self.smoothing_mm:g}, longer than the film "
+                f"({max(film.shape) * film.pixel_size_mm:.0f} mm)"
+            )
         weight = np.where(np.isfinite(delta_var) & np.isfinite(delta1),
                           1.0 / np.where(np.isfinite(delta_var), np.maximum(delta_var, 1e-30), 1.0), 0.0)
         # Pixels beyond the calibrated range carry an unreliable delta.

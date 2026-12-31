@@ -100,6 +100,8 @@ def _load_lateral(data: bytes) -> Any:
         raise ValueError("lateral correction is not valid JSON") from exc
     except (KeyError, TypeError) as exc:
         raise ValueError(f"lateral correction is missing a field: {exc}") from exc
+    except AttributeError as exc:  # valid JSON, such as a list, that is not an object
+        raise ValueError("not a lateral correction file from chromadose lateral-fit") from exc
 
 
 def _apply_lateral(scan: Any, lateral: Any, origin_mm: float | None, axis: int) -> Any:
@@ -249,7 +251,11 @@ def solve_dose(
     with _temp_file(json.dumps(calibration).encode(), ".json") as cal_path, _temp_file(
         film, ".tif"
     ) as film_path:
-        cal = Calibration.load(cal_path)
+        try:
+            cal = Calibration.load(cal_path)
+        except ValueError as exc:
+            # The message names the file, which here is a temporary one.
+            raise ValueError(str(exc).replace(str(cal_path), "The calibration")) from exc
         correction = _load_lateral(lateral) if lateral else None
         solver_cls = get_solver(method)
         if method == "smoothed":
