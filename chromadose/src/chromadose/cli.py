@@ -350,13 +350,18 @@ def _load_npy(path: str) -> NDArray[np.floating] | None:
     except (OSError, ValueError, EOFError) as exc:
         print(f"Error: cannot read {path} as a NumPy .npy file: {exc}", file=sys.stderr)
         return None
+    if not isinstance(array, np.ndarray):
+        array.close()
+        print(f"Error: {path} is an .npz archive; save the dose map alone with np.save (.npy)", file=sys.stderr)
+        return None
     if array.size == 0:
         print(f"Error: {path} is empty (shape {array.shape})", file=sys.stderr)
         return None
     if not (np.issubdtype(array.dtype, np.number) and not np.issubdtype(array.dtype, np.complexfloating)):
         print(f"Error: {path} must hold real numbers, got dtype {array.dtype}", file=sys.stderr)
         return None
-    return array
+    # A whole-number map (cGy, say) would wrap below zero when one is subtracted from another.
+    return array if np.issubdtype(array.dtype, np.floating) else array.astype(np.float64)
 
 
 def _save_npy(path: str, array: NDArray[np.floating]) -> str:

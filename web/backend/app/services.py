@@ -79,6 +79,14 @@ def _load_npy(data: bytes) -> NDArray[np.floating]:
         array = np.load(io.BytesIO(data), allow_pickle=False)
     except (OSError, ValueError) as exc:
         raise ValueError(f"invalid .npy file: {exc}") from exc
+    if not isinstance(array, np.ndarray):
+        raise ValueError(  # noqa: TRY004 — a wrong file, which the routes turn into a 422
+            "this is an .npz archive; save the dose map alone with np.save (.npy)"
+        )
+    if array.size == 0:
+        raise ValueError(f"the .npy file is empty (shape {array.shape})")
+    if not np.issubdtype(array.dtype, np.number) or np.issubdtype(array.dtype, np.complexfloating):
+        raise ValueError(f"the .npy file must hold real numbers, not {array.dtype}")
     return np.asarray(array, dtype=np.float64)
 
 
@@ -308,19 +316,24 @@ def run_gamma(
     if meas.shape != ref.shape:
         raise ValueError(f"measured {meas.shape} and reference {ref.shape} shapes differ")
 
-    result = gamma_2d(
-        ref, meas,
-        dose_criteria=dose_crit,
-        distance_criteria_mm=dta_crit,
-        pixel_size_mm=pixel_size_mm,
-        dose_threshold_pct=threshold,
-    )
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = gamma_2d(
+            ref, meas,
+            dose_criteria=dose_crit,
+            distance_criteria_mm=dta_crit,
+            pixel_size_mm=pixel_size_mm,
+            dose_threshold_pct=threshold,
+        )
+    # Such as why no point was evaluated. The library names its own function; the page has no use for that.
+    notes = [str(w.message).replace("gamma_2d", "Gamma") for w in caught if w.category is UserWarning]
     return {
         "criteria": result.criteria,
         "pass_rate": float(result.pass_rate),
         "pass_rate_pct": round(float(result.pass_rate) * 100.0, 2),
         "points_evaluated": int(result.points_evaluated),
         "points_passed": int(result.points_passed),
+        "warnings": notes,
         "preview_png": array_to_png_datauri(
             result.gamma_map, label="Gamma index", cmap="RdBu_r", vmin=0.0, vmax=2.0
         ),
@@ -545,6 +558,12 @@ def export_sr(
 
     geometry = _select_geometry(rtplan, beam)
     meas = _load_npy(measured)
+    if meas.ndim != 2:
+        raise ValueError(f"measured dose must be 2-D, got {meas.ndim}-D")
+    # NaN marks pixels without a dose, such as those outside the film; the CLI leaves them out too.
+    doses = meas[np.isfinite(meas)]
+    if doses.size == 0:
+        raise ValueError("the measured dose holds no dose: every value is NaN or infinite")
     gamma_result = None
     if reference:
         gamma_result = _gamma(
@@ -556,8 +575,8 @@ def export_sr(
         save_dicom_sr(
             out,
             gamma_result=gamma_result,
-            max_dose_gy=float(np.max(meas)),
-            mean_dose_gy=float(np.mean(meas)),
+            max_dose_gy=float(np.max(doses)),
+            mean_dose_gy=float(np.mean(doses)),
             method=method,
             film_type=film_type,
             patient_name=patient_name,
