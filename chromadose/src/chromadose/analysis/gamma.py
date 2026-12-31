@@ -141,6 +141,10 @@ def gamma_2d(
             f"Shape mismatch: reference {reference.shape} vs evaluated {evaluated.shape}"
         )
 
+    # Whole-number maps (cGy or mGy, say) would wrap below zero in the differences.
+    reference = np.asarray(reference, dtype=np.float64)
+    evaluated = np.asarray(evaluated, dtype=np.float64)
+
     H, W = reference.shape
 
     # NaN reference voxels are ignored: no evaluation, no contribution to the maximum.
