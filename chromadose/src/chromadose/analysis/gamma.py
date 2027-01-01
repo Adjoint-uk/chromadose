@@ -97,7 +97,10 @@ def gamma_2d(
             criterion and threshold, and are not in the pass-rate denominator
             (their gamma_map entries are NaN). Evaluated-dose voxels are
             still searched as usual.
-        evaluated: Evaluated dose distribution in Gy, shape (H, W).
+        evaluated: Evaluated dose distribution in Gy, shape (H, W). A NaN voxel
+            has no dose: the reference point there is not evaluated either, with
+            a warning that says how many were left out, and it is no match for
+            the points around it.
         dose_criteria: Dose difference criterion in percent.
         distance_criteria_mm: Distance-to-agreement criterion in mm.
         pixel_size_mm: Size of each pixel in mm (isotropic).
@@ -181,7 +184,17 @@ def gamma_2d(
 
     # Dose threshold mask
     dose_thresh = dose_threshold_pct / 100.0 * ref_max
-    mask = ref_valid & (reference >= dose_thresh)
+    above_threshold = ref_valid & (reference >= dose_thresh)
+    mask = above_threshold & ~np.isnan(evaluated)
+    n_above = int(np.count_nonzero(above_threshold))
+    n_no_dose = n_above - int(np.count_nonzero(mask))
+    if n_no_dose:
+        warnings.warn(
+            f"{n_no_dose} of the {n_above} points above the {dose_threshold_pct:g}% dose threshold "
+            "have no evaluated dose (NaN), so they are left out of the pass rate.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     # Initialize gamma map
     gamma_map = np.full((H, W), max_gamma, dtype=np.float64)
@@ -238,9 +251,10 @@ def gamma_2d(
             gamma_sq = r_sq / dta_sq + dd_sq
             gamma_val = np.sqrt(gamma_sq)
 
-            # Update minimum gamma
+            # Update minimum gamma. fmin: NaN (no evaluated dose there) is no match,
+            # rather than one that spreads to every point within reach.
             current = gamma_map[r_y0:r_y1, r_x0:r_x1]
-            gamma_map[r_y0:r_y1, r_x0:r_x1] = np.minimum(current, gamma_val)
+            gamma_map[r_y0:r_y1, r_x0:r_x1] = np.fmin(current, gamma_val)
 
     # Apply threshold mask
     gamma_map = np.where(mask, gamma_map, np.nan)
@@ -265,7 +279,7 @@ def gamma_2d(
     points_passed = int(np.sum(valid <= 1.0))
     pass_rate = points_passed / points_evaluated if points_evaluated > 0 else 0.0
 
-    if points_evaluated == 0:
+    if points_evaluated == 0 and not n_no_dose:
         warnings.warn(
             f"gamma_2d evaluated no points: none of the reference pixels reach the "
             f"{dose_threshold_pct:g}% dose threshold.",
