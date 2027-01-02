@@ -91,7 +91,7 @@ def _transform(
     if not np.issubdtype(image.dtype, np.floating):
         image = image.astype(np.float64)
     H, W = image.shape
-    cy, cx = H / 2.0, W / 2.0
+    cy, cx = (H - 1) / 2.0, (W - 1) / 2.0  # between the centres of the outer pixels
 
     # Build output coordinate grid
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float64)
@@ -107,6 +107,9 @@ def _transform(
 
     src_y = cos_a * yc - sin_a * xc + cy
     src_x = sin_a * yc + cos_a * xc + cx
+
+    # Without the rounding, -1e-15 instead of 0 puts an edge pixel out of bounds.
+    src_y, src_x = np.round(src_y, 9), np.round(src_x, 9)
 
     return map_coordinates(image, [src_y, src_x], order=1, mode=mode, cval=0.0)
 
