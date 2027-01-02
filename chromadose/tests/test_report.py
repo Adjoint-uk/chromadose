@@ -1,9 +1,10 @@
 """Tests for the PDF report generation module."""
 
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
@@ -14,6 +15,7 @@ from chromadose.analysis.profiles import (
     extract_row_profile,
 )
 from chromadose.core.types import DoseMap
+from chromadose.io import report
 from chromadose.io.report import generate_report
 
 
@@ -149,12 +151,32 @@ class TestReportValidation:
 
 @pytest.fixture
 def pages(monkeypatch: pytest.MonkeyPatch) -> list:
-    """The report's figures, kept open so that their contents can be read."""
+    """The figures of the report, in page order."""
     figures: list = []
-    monkeypatch.setattr(plt, "close", figures.append)
-    yield figures
-    monkeypatch.undo()
-    plt.close("all")
+    save = report._save_page
+
+    def keep(pdf, fig) -> None:
+        figures.append(fig)
+        save(pdf, fig)
+
+    monkeypatch.setattr(report, "_save_page", keep)
+    return figures
+
+
+def test_plotting_of_the_caller_is_left_alone(tmp_path: Path) -> None:
+    """Importing chromadose.io switched matplotlib to Agg, so notebook plots stopped showing."""
+    code = (
+        "import matplotlib; matplotlib.use('svg')\n"
+        "import matplotlib.pyplot as plt; plt.figure()\n"
+        "import numpy as np\n"
+        "from chromadose.core.types import DoseMap\n"
+        "from chromadose.io import generate_report\n"
+        "d = np.ones((4, 4))\n"
+        f"generate_report({str(tmp_path / 'r.pdf')!r}, DoseMap(d, d, d, d, d), reference_dose=d)\n"
+        "print(matplotlib.get_backend(), plt.get_fignums())\n"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "svg [1]"
 
 
 def _texts(figure) -> str:  # type: ignore[no-untyped-def]
