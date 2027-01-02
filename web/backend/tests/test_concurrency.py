@@ -78,7 +78,7 @@ def test_invalid_env_falls_back_to_defaults(monkeypatch) -> None:  # type: ignor
 
 
 def test_report_generation_holds_lock(monkeypatch) -> None:  # type: ignore[no-untyped-def]
-    """generate_report (global pyplot state) must run under the report lock."""
+    """generate_report (matplotlib is not thread-safe) must run under the report lock."""
     import chromadose.io.report as report_mod
 
     held: list[bool] = []

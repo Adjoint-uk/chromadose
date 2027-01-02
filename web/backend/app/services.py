@@ -593,10 +593,8 @@ def export_sr(
         return out.read_bytes()
 
 
-# chromadose.io.report drives matplotlib through global pyplot state
-# (plt.subplots, plt.tight_layout() without a figure, plt.close). Requests run
-# in worker threads (see app/preview.py for the same hazard), so concurrent
-# reports could interleave on the "current figure". Serialise them.
+# Matplotlib does not promise to be thread-safe, and requests run in worker
+# threads, so make one report at a time.
 _REPORT_LOCK = threading.Lock()
 
 

@@ -6,7 +6,8 @@ Generates a single-page or multi-page PDF report containing:
 - Dose profiles with TPS comparison
 - Summary statistics
 
-Uses matplotlib for rendering — no external PDF libraries needed.
+Uses matplotlib for rendering — no external PDF libraries needed. Figures are made
+without ``pyplot``, so a report never changes the caller's plotting backend or figures.
 """
 
 from __future__ import annotations
@@ -16,11 +17,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import matplotlib
-
-matplotlib.use("Agg")  # non-interactive backend for report generation
-
-import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
@@ -57,7 +53,6 @@ def _save_page(pdf: PdfPages, fig: Figure) -> None:
         0.99, 0.005, f"chromadose {__version__}. {_FOOTER}", ha="right", fontsize=6, color="gray"
     )
     pdf.savefig(fig)  # type: ignore[no-untyped-call]
-    plt.close(fig)
 
 
 def generate_report(
@@ -149,12 +144,11 @@ def _page_dose_map(
     notes: str,
 ) -> None:
     """First page: dose maps and header."""
+    fig = Figure(figsize=(11, 8.5))
     if reference_dose is None:
-        fig, ax = plt.subplots(figsize=(11, 8.5))
-        axes = [ax]
+        axes = [fig.subplots()]
     else:
-        fig, grid = plt.subplots(2, 2, figsize=(11, 8.5))
-        axes = list(grid.flat)
+        axes = list(fig.subplots(2, 2).flat)
 
     fig.suptitle(title, fontsize=14, fontweight="bold", y=0.98)
 
@@ -182,14 +176,14 @@ def _page_dose_map(
     im = axes[0].imshow(dose_map.dose, cmap="jet", vmin=0, vmax=vmax, extent=extent)
     axes[0].set_title("Measured Dose (Gy)")
     _label_axes(axes[0], pixel_size_mm)
-    plt.colorbar(im, ax=axes[0], fraction=0.046, pad=0.04)
+    fig.colorbar(im, ax=axes[0], fraction=0.046, pad=0.04)
 
     # Reference dose map (if available)
     if reference_dose is not None:
         im2 = axes[1].imshow(reference_dose, cmap="jet", vmin=0, vmax=vmax, extent=extent)
         axes[1].set_title("Reference Dose (Gy)")
         _label_axes(axes[1], pixel_size_mm)
-        plt.colorbar(im2, ax=axes[1], fraction=0.046, pad=0.04)
+        fig.colorbar(im2, ax=axes[1], fraction=0.046, pad=0.04)
         _difference_panels(axes[2], axes[3], dose_map.dose, reference_dose, pixel_size_mm)
 
     # Statistics box
@@ -210,7 +204,7 @@ def _page_dose_map(
         bbox=dict(boxstyle="round", facecolor="lightyellow", alpha=0.8),
     )
 
-    plt.tight_layout(rect=(0, bottom, 1, 0.92))
+    fig.tight_layout(rect=(0, bottom, 1, 0.92))
     _save_page(pdf, fig)
 
 
@@ -238,7 +232,7 @@ def _difference_panels(
     )
     ax_map.set_title("Film - Reference (% of maximum reference)")
     _label_axes(ax_map, pixel_size_mm)
-    plt.colorbar(im, ax=ax_map, fraction=0.046, pad=0.04, extend="both")
+    ax_map.figure.colorbar(im, ax=ax_map, fraction=0.046, pad=0.04, extend="both")
 
     scale = pixel_size_mm or 1.0
     rows = np.nonzero(np.any(reference >= 0.5 * ref_max, axis=1))[0]
@@ -260,7 +254,8 @@ def _page_gamma(
     pixel_size_mm: float | None,
 ) -> None:
     """Second page: gamma analysis results."""
-    fig, axes = plt.subplots(1, 2, figsize=(11, 8.5))
+    fig = Figure(figsize=(11, 8.5))
+    axes = fig.subplots(1, 2)
 
     fig.suptitle(f"Gamma Analysis — {gamma_result.criteria}", fontsize=14, fontweight="bold")
 
@@ -269,7 +264,7 @@ def _page_gamma(
     extent = _extent(gmap.shape, pixel_size_mm)
     im = axes[0].imshow(gmap, cmap="RdYlGn_r", vmin=0, vmax=2.0, extent=extent)
     axes[0].set_title("Gamma Index Map")
-    plt.colorbar(im, ax=axes[0], fraction=0.046, pad=0.04)
+    fig.colorbar(im, ax=axes[0], fraction=0.046, pad=0.04)
 
     # Pass/fail overlay
     pass_fail = np.where(np.isnan(gmap), np.nan, np.where(gmap <= 1.0, 1.0, 0.0))
@@ -297,7 +292,7 @@ def _page_gamma(
         bbox=dict(boxstyle="round", facecolor="lightyellow", alpha=0.8),
     )
 
-    plt.tight_layout(rect=(0, 0.08, 1, 0.93))
+    fig.tight_layout(rect=(0, 0.08, 1, 0.93))
     _save_page(pdf, fig)
 
 
@@ -307,7 +302,8 @@ def _page_profiles(
 ) -> None:
     """Third page: dose profiles."""
     n = len(profiles)
-    fig, axes = plt.subplots(n, 1, figsize=(11, 8.5), squeeze=False)
+    fig = Figure(figsize=(11, 8.5))
+    axes = fig.subplots(n, 1, squeeze=False)
 
     fig.suptitle("Dose Profiles", fontsize=14, fontweight="bold")
 
@@ -332,5 +328,5 @@ def _page_profiles(
         )
         ax.grid(True, alpha=0.3)
 
-    plt.tight_layout(rect=(0, 0, 1, 0.93))
+    fig.tight_layout(rect=(0, 0, 1, 0.93))
     _save_page(pdf, fig)
