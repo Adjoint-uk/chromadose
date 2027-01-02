@@ -105,6 +105,19 @@ class TestNoiseEstimate:
         film = _film(dose, noise=0.003, seed=4)
         np.testing.assert_allclose(estimate_pixel_noise(film), 0.003, rtol=0.15)
 
+    @pytest.mark.parametrize("steps", [0.3, 0.6, 1.0, 2.0])
+    @pytest.mark.parametrize("corrected", [False, True])
+    def test_8_bit_scan(self, steps, corrected) -> None:
+        # The median difference of such a scan is zero or one whole step.
+        dose = np.broadcast_to(np.linspace(0, 5, 200), (200, 200)).copy()
+        dose[:, :20] = 0.0  # a field edge
+        film = _film(dose, noise=steps / 255, seed=7)
+        gain = np.linspace(0.97, 1.03, 200) if corrected else 1.0  # as a lateral correction does
+        channels = [np.round(c * 255) / 255 * gain for c in (film.red, film.green, film.blue)]
+        scan = FilmScan(red=channels[0], green=channels[1], blue=channels[2], dpi=film.dpi)
+        expected = np.hypot(steps, 1 / np.sqrt(12)) / 255
+        np.testing.assert_allclose(estimate_pixel_noise(scan), expected, rtol=0.25)
+
 
 class TestSmoothedPerturbationSolver:
     def test_recovers_known_doses(self, synthetic_film, synthetic_cal_result) -> None:

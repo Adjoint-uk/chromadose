@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Web app: a file that is not DICOM gives a clear message in the RT Plan geometry tool instead of "Request failed (500)". When a plan has a beam named after another beam's number, `beam` in the export endpoints means the number.
 - Web app: the calibration step shows the warnings about its films, such as doses in the wrong order or pixels that are not square. They only went to the server log, and the page said the calibration was ready.
 - `chromadose batch-qa` quotes a film name that holds a comma in `summary.csv`. Before, the name was split and every number in that row moved one column to the right.
+- **Doses of 8-bit scans change in `weighted` and `smoothed`.** The noise estimated from such a film could come out as almost zero in some channels, because most neighbouring pixels are equal. Those channels then decided the dose, and the stated uncertainty was up to 100 times too small. In a simulated 2 Gy film the error of `weighted` fell from 7.8 % to 4.7 %, and the uncertainty now agrees with it. 16-bit scans give the same doses as before.
 
 ## [0.11.0] - 2026-12-22
 
