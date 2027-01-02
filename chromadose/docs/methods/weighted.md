@@ -75,7 +75,8 @@ thickness varied on a 1 mm scale it was 2.8%, still the lowest.
 Both solvers need the per-channel pixel noise. Pass it as `noise=` (normalised
 pixel units, a scalar or `[r, g, b]`), or leave it out and it is estimated from
 the film with `estimate_pixel_noise`, from the median difference between
-neighbouring pixels.
+neighbouring pixels. In an 8-bit scan that median is often zero or one whole
+step between pixel values, so the root mean square difference is used instead.
 
 ## Uncertainty
 

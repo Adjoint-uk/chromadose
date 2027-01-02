@@ -70,8 +70,13 @@ def estimate_pixel_noise(film: FilmScan) -> NDArray[np.floating]:
     affects, and which edges and dust affect little because the median is
     robust.
 
+    When the noise is not much larger than one step between pixel values, as in
+    an 8-bit scan, that median can only be zero or a whole step. The root mean
+    square of the differences, without those of edges and dust, is used then.
+
     Returns:
-        Array of three SDs, [red, green, blue], in normalised pixel units.
+        Array of three SDs, [red, green, blue], in normalised pixel units. They
+        include the rounding of pixel values to steps.
     """
     sds = []
     for ch in (film.red, film.green, film.blue):
@@ -84,9 +89,29 @@ def estimate_pixel_noise(film: FilmScan) -> NDArray[np.floating]:
             sds.append(_MIN_NOISE)
             continue
         diff = diff[np.isfinite(diff)]
-        mad = float(np.median(np.abs(diff - np.median(diff)))) if diff.size else 0.0
-        sds.append(max(_MAD_TO_SD * mad / np.sqrt(2.0), _MIN_NOISE))
+        dev = np.abs(diff - np.median(diff)) if diff.size else np.zeros(1)
+        sd = _MAD_TO_SD * float(np.median(dev))
+        step = _pixel_step(arr)
+        if sd < 3.0 * step:
+            sd = float(np.sqrt(np.mean(dev[dev <= 5.0 * max(sd, step)] ** 2)))
+            # Rounding alone leaves an error spread evenly over one step.
+            sd = max(sd, step / np.sqrt(6.0))
+        sds.append(max(sd / np.sqrt(2.0), _MIN_NOISE))
     return np.asarray(sds)
+
+
+def _pixel_step(channel: NDArray[np.floating]) -> float:
+    """Smallest difference between neighbouring pixels of a channel, leaving out equal ones; 0 if all are equal.
+
+    Taken along each axis, and the larger used: a lateral correction changes
+    the values from column to column, but along a column the steps remain.
+    """
+    steps = []
+    for axis in (0, 1):
+        diff = np.abs(np.diff(channel, axis=axis))
+        diff = diff[diff > 1e-9]  # NaN is left out too; smaller is rounding error
+        steps.append(float(diff.min()) if diff.size else 0.0)
+    return max(steps)
 
 
 def _noise_array(noise: float | NDArray[np.floating] | None, film: FilmScan) -> NDArray[np.floating]:
