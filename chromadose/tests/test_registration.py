@@ -45,6 +45,16 @@ class TestRigidTransform:
         assert np.mean(shifted[10:20, 15:25]) > 0.8
         assert np.mean(shifted[10:20, 5:10]) < 0.2
 
+    @pytest.mark.parametrize("width", [5, 6])
+    def test_half_turn_is_exact(self, width: int) -> None:
+        """A film scanned upside down: the edge rows were lost and the rest moved by a pixel."""
+        image = np.arange(1.0, 5 * width + 1).reshape(5, width)
+        np.testing.assert_allclose(apply_rigid_transform(image, 0, 0, 180), image[::-1, ::-1])
+
+    def test_quarter_turn_is_counter_clockwise(self) -> None:
+        image = np.arange(1.0, 26.0).reshape(5, 5)
+        np.testing.assert_allclose(apply_rigid_transform(image, 0, 0, 90), np.rot90(image))
+
     def test_rotation_preserves_total_mass(self) -> None:
         """Small rotation should approximately preserve total sum."""
         image = np.zeros((40, 40))
